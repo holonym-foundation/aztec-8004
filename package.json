@@ -8,15 +8,19 @@
     "node": ">=22.0.0"
   },
   "bin": {
-    "aztec-8004-verify": "./verifier/verify-aex-identity.mjs"
+    "aztec-8004-verify": "./verifier/verify-aex-identity.mjs",
+    "aztec-8004-verify-stealth": "./verifier/verify-stealth-receipt.mjs"
   },
   "exports": {
-    "./hash-bridge": "./verifier/hash-bridge.mjs"
+    "./hash-bridge": "./verifier/hash-bridge.mjs",
+    "./stealth-verifier": "./verifier/verify-stealth-receipt.mjs"
   },
   "scripts": {
-    "test": "node --test verifier/hash-bridge.test.mjs",
+    "test": "node --test verifier/hash-bridge.test.mjs verifier/verify-stealth-receipt.test.mjs",
     "verify:staging": "node verifier/verify-aex-identity.mjs --url https://staging.aex.human.tech/api/agent/staging-privacy-guard/identity",
-    "verify:staging:registration": "node verifier/verify-aex-identity.mjs --url https://staging.aex.human.tech/api/agent/staging-privacy-guard/registration"
+    "verify:staging:registration": "node verifier/verify-aex-identity.mjs --url https://staging.aex.human.tech/api/agent/staging-privacy-guard/registration",
+    "verify:stealth:fixture": "node verifier/verify-stealth-receipt.mjs --fixture",
+    "deploy:testnet:dry-run": "bash scripts/deploy-testnet.sh --dry-run"
   },
   "keywords": [
     "aztec",

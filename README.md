@@ -27,7 +27,16 @@ aztec-8004/
 ├── verifier/                        # Zero-dependency Node 22/24+ ESM parity CLI & library
 │   ├── hash-bridge.mjs              # Canonical SHA-256 + (hi, lo) 128-bit Field bridge
 │   ├── verify-aex-identity.mjs      # CLI for live AEX URLs and local registration JSON files
-│   └── hash-bridge.test.mjs         # Node test suite (unit + mocked HTTP + CLI checks)
+│   ├── hash-bridge.test.mjs         # Node test suite (unit + mocked HTTP + CLI checks)
+│   ├── verify-stealth-receipt.mjs   # Stealth execution bundle (Aztec-8004 + Shield cUSDC + Pi TEE) verifier
+│   └── verify-stealth-receipt.test.mjs
+├── fixtures/                        # Offline Confidential AEX Execution Bundle fixtures
+│   ├── valid-stealth-bundle.json
+│   └── tampered-stealth-bundle.json
+├── scripts/
+│   └── deploy-testnet.sh            # Safe preflight-checked Aztec v6 testnet deploy & smoke runbook
+├── docs/
+│   └── CONFIDENTIAL-SEASON.md       # Aztec Confidential Season partner & developer guide
 ├── recipes/                         # Honest AEX-compatible Aztec starter agent recipes
 │   ├── shield-agent/                # Shield v6 cUSDC/cWETH monitor, hygiene audit & TAP proposals (#4042)
 │   └── cleansdk-agent/              # @human.tech/clean.sdk v6 ZK compliance verifier (#4068)
@@ -91,6 +100,17 @@ node verifier/verify-aex-identity.mjs \
 ```
 
 Pass `--strict` to exit non-zero if an AEX `/identity` endpoint's `X-AEX-Metadata-SHA256` diverges from its linked `/registration` document's canonical SHA-256.
+
+### 4. Verify a Confidential AEX Execution Bundle (Aztec-8004 + Shield cUSDC + Pi TEE)
+```bash
+# Verify the bundled offline fixture:
+npm run verify:stealth:fixture
+
+# Run the Aztec v6 testnet deploy preflight & smoke check (safe --dry-run default):
+npm run deploy:testnet:dry-run
+```
+
+See [docs/CONFIDENTIAL-SEASON.md](./docs/CONFIDENTIAL-SEASON.md) for the complete Aztec Confidential Season partner & developer guide, bundle schema contract, and `--execute` testnet deployment walkthrough.
 
 ---
 

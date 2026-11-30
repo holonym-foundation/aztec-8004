@@ -14,9 +14,13 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - name: Run hash-bridge & CLI unit tests
-        run: node --test verifier/hash-bridge.test.mjs
-      - name: Verify starter recipe JSON manifests
+      - name: Run hash-bridge, stealth-receipt & CLI unit tests
+        run: npm test
+      - name: Verify Aztec v6 testnet deploy script syntax & dry-run
+        run: |
+          bash -n scripts/deploy-testnet.sh
+          bash scripts/deploy-testnet.sh --dry-run
+      - name: Verify starter recipe & fixture JSON manifests
         run: |
           node -e '
             const fs = require("fs");
@@ -24,7 +28,9 @@ jobs:
               "recipes/shield-agent/recipe.json",
               "recipes/shield-agent/capabilities.json",
               "recipes/cleansdk-agent/recipe.json",
-              "recipes/cleansdk-agent/capabilities.json"
+              "recipes/cleansdk-agent/capabilities.json",
+              "fixtures/valid-stealth-bundle.json",
+              "fixtures/tampered-stealth-bundle.json"
             ]) {
               JSON.parse(fs.readFileSync(f, "utf8"));
               console.log("OK:", f);
