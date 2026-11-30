@@ -1,0 +1,36 @@
+{
+  "name": "@human.tech/aztec-8004",
+  "version": "0.1.0",
+  "description": "Aztec-8004 Confidential Agent Identity (Noir contract for Aztec v6, AEX metadata parity verifier, and Shield/CleanSDK starter agent recipes)",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "bin": {
+    "aztec-8004-verify": "./verifier/verify-aex-identity.mjs"
+  },
+  "exports": {
+    "./hash-bridge": "./verifier/hash-bridge.mjs"
+  },
+  "scripts": {
+    "test": "node --test verifier/hash-bridge.test.mjs",
+    "verify:staging": "node verifier/verify-aex-identity.mjs --url https://staging.aex.human.tech/api/agent/staging-privacy-guard/identity",
+    "verify:staging:registration": "node verifier/verify-aex-identity.mjs --url https://staging.aex.human.tech/api/agent/staging-privacy-guard/registration"
+  },
+  "keywords": [
+    "aztec",
+    "noir",
+    "erc-8004",
+    "aztec-8004",
+    "ai-agents",
+    "kya",
+    "privacy",
+    "human-tech",
+    "aex"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/holonym-foundation/aztec-8004"
+  }
+}

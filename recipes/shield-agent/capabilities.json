@@ -1,0 +1,46 @@
+{
+  "schemaVersion": "aztec-8004-capabilities-v1",
+  "agentSlug": "shield-agent",
+  "trackingIssue": "holonym-foundation/internal-docs#4042",
+  "network": {
+    "primary": "aztec-v6",
+    "pairedEvm": "ethereum-mainnet"
+  },
+  "inferenceTier": "confidential-tee-preferred",
+  "readScopes": [
+    "ethereum:erc20:balanceOf(USDC,WETH)",
+    "ethereum:tx-history:bridge-correlation-check",
+    "aztec:shield-v6:view-balance(cUSDC,cWETH)",
+    "aex:billing:read-credit-runway",
+    "aztec-8004:identity:read-public-record"
+  ],
+  "writeProposals": [
+    {
+      "action": "shield-deposit-proposal",
+      "assets": ["USDC->cUSDC", "WETH->cWETH"],
+      "approval": "tap-passkey-and-owner-wallet-signature",
+      "autoExecute": false
+    },
+    {
+      "action": "aex-credit-topup-proposal",
+      "assets": ["cUSDC"],
+      "approval": "tap-passkey-and-aztec-pxe-proof",
+      "autoExecute": false
+    }
+  ],
+  "deniedActions": [
+    "unsupervised-tx-broadcast",
+    "spending-key-custody",
+    "public-balance-disclosure",
+    "uncapped-transfer-proposal"
+  ],
+  "approvalPolicy": {
+    "reads": "autonomous",
+    "writes": "explicit-human-tap-passkey-per-action",
+    "killSwitch": "AexAgentIdentity.revoke_agent_private"
+  },
+  "auditDisclosure": {
+    "defaultPublicControllerLink": false,
+    "selectiveDisclosureMethod": "AexAgentIdentity.prove_controller_for_auditor"
+  }
+}

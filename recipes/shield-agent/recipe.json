@@ -1,0 +1,94 @@
+{
+  "schemaVersion": "aex-recipe-v1",
+  "slug": "shield-agent",
+  "version": "0.1.0",
+  "name": "Shield Privacy & Top-Up Agent",
+  "chain": "Aztec",
+  "chains": ["Aztec", "Ethereum"],
+  "category": "payments",
+  "protocols": ["shield-v6", "aztec-cusdc", "aztec-cweth", "aex-credits"],
+  "tags": [
+    "aztec",
+    "shield",
+    "cusdc",
+    "cweth",
+    "privacy",
+    "hygiene",
+    "top-up",
+    "tap-passkey",
+    "confidential"
+  ],
+  "description": "Monitors Ethereum and Aztec Shield v6 cUSDC/cWETH balances, audits bridge and wallet privacy hygiene, and prepares exact capped TAP-passkey-approved shielding and AEX credit top-up proposals. Read-only monitoring and proposal preparation by default; never holds spending keys or executes unsupervised transfers.",
+  "computeClass": "small",
+  "walletless": false,
+  "requiredProof": "passport",
+  "requiredProofScope": "both",
+  "trackingIssue": "holonym-foundation/internal-docs#4042",
+  "aztec": {
+    "network": "aztec-v6",
+    "identityStandard": "aztec-8004-v0.1",
+    "confidentialInferenceDefault": true,
+    "viewingKeyScoped": true,
+    "assets": ["cUSDC", "cWETH"]
+  },
+  "executionBoundary": {
+    "mode": "proposal-only",
+    "autoSignAllowed": false,
+    "requiresTapPasskeyForWrites": true,
+    "spendingKeyCustody": "human-only-waap-and-aztec-pxe"
+  },
+  "behavior": {
+    "schedule": "0 */4 * * *",
+    "task": "Inspect configured Ethereum and Aztec Shield v6 cUSDC/cWETH balances, evaluate bridge timing/amount linkability and fee-payer leakage, and emit an exact capped TAP-passkey approval proposal whenever AEX inference credit runway drops below the configured threshold.",
+    "soulMandate": "Protect the human owner's financial privacy across Ethereum and Aztec Shield v6 without ever taking custody of spending keys or bypassing explicit TAP-passkey confirmation."
+  },
+  "envVars": [
+    {
+      "key": "ETH_WATCH_ADDRESS",
+      "required": true,
+      "step": "position",
+      "label": "Ethereum address to watch",
+      "description": "Read-only 0x Ethereum address monitored for USDC/WETH balances and bridge linkability."
+    },
+    {
+      "key": "AZTEC_PXE_READ_ENDPOINT",
+      "required": true,
+      "step": "position",
+      "label": "Aztec v6 PXE read endpoint",
+      "description": "Scoped read-only PXE or viewing-key balance feed for cUSDC and cWETH balances (never a spending key)."
+    },
+    {
+      "key": "MIN_AEX_CREDIT_RUNWAY_USD",
+      "required": false,
+      "default": "10",
+      "step": "position",
+      "label": "Low-credit alert threshold (USD)",
+      "description": "Prepare a cUSDC AEX credit top-up proposal when remaining inference credits drop below this USD amount."
+    },
+    {
+      "key": "MAX_PROPOSAL_TOPUP_CUSDC",
+      "required": true,
+      "default": "25",
+      "step": "position",
+      "label": "Max top-up proposal (cUSDC)",
+      "description": "Hard ceiling per TAP-passkey top-up or shielding proposal. The agent never signs or sends funds."
+    },
+    {
+      "key": "HYGIENE_MIN_DELAY_MINUTES",
+      "required": false,
+      "default": "60",
+      "step": "refine",
+      "advanced": true,
+      "label": "Bridge correlation warning window (minutes)",
+      "description": "Flag Ethereum deposit -> Aztec withdrawal timing correlation if shorter than this window."
+    },
+    {
+      "key": "AGENT_DRY_RUN",
+      "required": false,
+      "default": "1",
+      "step": "refine",
+      "label": "Execution policy",
+      "description": "Report-and-proposal-only guard. Even when set to 0, writes require explicit human TAP-passkey approval."
+    }
+  ]
+}

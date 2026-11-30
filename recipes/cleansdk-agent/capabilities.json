@@ -1,0 +1,46 @@
+{
+  "schemaVersion": "aztec-8004-capabilities-v1",
+  "agentSlug": "cleansdk-agent",
+  "trackingIssue": "holonym-foundation/internal-docs#4068",
+  "network": {
+    "primary": "aztec-v6",
+    "pairedEvm": "base-mainnet"
+  },
+  "inferenceTier": "confidential-tee-required",
+  "readScopes": [
+    "cleansdk-v6:verify-clean-hands-proof",
+    "cleansdk-v6:verify-proof-of-innocence",
+    "cleansdk-v6:read-issuer-roots",
+    "aztec-8004:identity:get-agent-record",
+    "aztec-8004:identity:is-revoked",
+    "aex:registration:fetch-canonical-metadata"
+  ],
+  "writeProposals": [
+    {
+      "action": "dao-allowlist-recommendation",
+      "approval": "dao-multisig-or-tap-passkey",
+      "autoExecute": false
+    },
+    {
+      "action": "b2g-compliance-packet-export",
+      "approval": "scoped-auditor-nonce",
+      "autoExecute": false
+    }
+  ],
+  "deniedActions": [
+    "raw-pii-collection",
+    "unsupervised-allowlist-mutation",
+    "global-master-viewing-key-request",
+    "unsupervised-tx-broadcast"
+  ],
+  "approvalPolicy": {
+    "reads": "autonomous",
+    "writes": "explicit-human-multisig-or-tap-passkey",
+    "killSwitch": "AexAgentIdentity.revoke_agent_private"
+  },
+  "auditDisclosure": {
+    "defaultPublicControllerLink": false,
+    "selectiveDisclosureMethod": "AexAgentIdentity.prove_controller_for_auditor",
+    "requiresFreshAuditorNonce": true
+  }
+}

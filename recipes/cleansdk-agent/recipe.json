@@ -1,0 +1,95 @@
+{
+  "schemaVersion": "aex-recipe-v1",
+  "slug": "cleansdk-agent",
+  "version": "0.1.0",
+  "name": "CleanSDK Private Compliance Verifier",
+  "chain": "Aztec",
+  "chains": ["Aztec", "Base"],
+  "category": "governance",
+  "protocols": ["clean-sdk-v6", "human-passport", "aztec-8004"],
+  "tags": [
+    "aztec",
+    "cleansdk",
+    "clean-hands",
+    "proof-of-innocence",
+    "zk-compliance",
+    "dao",
+    "b2g",
+    "cyber-port-authority",
+    "selective-disclosure"
+  ],
+  "description": "Runs private Clean Hands and Proof-of-Innocence zero-knowledge compliance verifications on Aztec using @human.tech/clean.sdk v6 for DAOs and B2G Cyber Port Authorities. Produces verifiable pass/fail compliance packets without collecting raw PII or exposing wallet graphs; never modifies on-chain allowlists without explicit TAP-passkey or multisig approval.",
+  "computeClass": "small",
+  "walletless": true,
+  "requiredProof": "passport",
+  "requiredProofScope": "both",
+  "trackingIssue": "holonym-foundation/internal-docs#4068",
+  "aztec": {
+    "network": "aztec-v6",
+    "identityStandard": "aztec-8004-v0.1",
+    "confidentialInferenceDefault": true,
+    "sdkPackage": "@human.tech/clean.sdk@^6.0.0",
+    "selectiveDisclosureSupported": true
+  },
+  "executionBoundary": {
+    "mode": "verify-and-report-only",
+    "autoSignAllowed": false,
+    "requiresTapPasskeyForWrites": true,
+    "piiRetention": "none"
+  },
+  "behavior": {
+    "schedule": "0 */6 * * *",
+    "task": "Verify submitted Clean Hands / Proof-of-Innocence zero-knowledge proofs against configured @human.tech/clean.sdk v6 issuer roots and sanction-list snapshots, cross-check Aztec-8004 revocation and X-AEX-Metadata-SHA256 anchors, and emit signed-free, auditable compliance packets for DAO reviewers or B2G Cyber Port Authorities.",
+    "soulMandate": "Verify cryptographic compliance proofs with zero PII collection, zero public controller doxxing, and strict fail-closed validation on expired roots or revoked Aztec-8004 identities."
+  },
+  "envVars": [
+    {
+      "key": "CLEANSDK_POLICY_PROFILE",
+      "required": true,
+      "default": "dao-treasury-v1",
+      "step": "position",
+      "label": "Compliance policy profile",
+      "description": "Target policy profile: dao-treasury-v1 | b2g-cyber-port-v1 | custom."
+    },
+    {
+      "key": "CLEANSDK_ISSUER_ROOT_REGISTRY",
+      "required": true,
+      "step": "position",
+      "label": "CleanSDK v6 issuer root registry",
+      "description": "Aztec v6 contract address or verified root feed for @human.tech/clean.sdk v6 Clean Hands attestations."
+    },
+    {
+      "key": "AZTEC_8004_REGISTRY_ADDRESS",
+      "required": true,
+      "step": "position",
+      "label": "Aztec-8004 identity registry",
+      "description": "Deployed AexAgentIdentity.nr contract address used to check is_revoked() and metadata_sha256 parity."
+    },
+    {
+      "key": "MAX_PROOF_AGE_BLOCKS",
+      "required": false,
+      "default": "7200",
+      "step": "refine",
+      "advanced": true,
+      "label": "Max proof freshness (blocks)",
+      "description": "Reject Clean Hands / Proof-of-Innocence proofs anchored to snapshots older than this many L2 blocks."
+    },
+    {
+      "key": "AUDITOR_NONCE_POLICY",
+      "required": false,
+      "default": "required-for-b2g",
+      "step": "refine",
+      "advanced": true,
+      "label": "Auditor disclosure nonce policy",
+      "description": "Require fresh scoped auditor_nonce challenges when verifying B2G selective-disclosure commitments."
+    },
+    {
+      "key": "AGENT_DRY_RUN",
+      "required": false,
+      "default": "1",
+      "step": "refine",
+      "label": "Execution policy",
+      "description": "Read-only verification and compliance-packet generation. Allowlist updates require separate human/multisig execution."
+    }
+  ]
+}
