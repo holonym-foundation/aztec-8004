@@ -118,6 +118,42 @@ test('verifyAztec8004Anchor catches revocation, field drift, invalid contract, a
   assert.ok(noParityRes.errors.includes('missing_aex_identity_parity_evidence'))
 })
 
+test('verifyAztec8004Anchor validates v0.2 trustTier (T0-T3), minTrustTier, and attestationExpiryBlock', async () => {
+  // Valid T2 Compliance/Stealth anchor with future expiry passes
+  const t2Anchor = {
+    ...cloneBundle().aztec8004,
+    trustTier: 2,
+    attestationExpiryBlock: 50000,
+  }
+  const t2Ok = await verifyAztec8004Anchor(t2Anchor, { minTrustTier: 2, currentBlock: 1000 })
+  assert.equal(t2Ok.ok, true)
+  assert.equal(t2Ok.derived.trustTier, 2)
+  assert.equal(t2Ok.derived.trustTierLabel, 'Compliance/Stealth')
+  assert.equal(t2Ok.derived.attestationExpiryBlock, 50000)
+
+  // Expired attestation fails closed when currentBlock >= attestationExpiryBlock
+  const t2Expired = await verifyAztec8004Anchor(t2Anchor, { minTrustTier: 2, currentBlock: 50000 })
+  assert.equal(t2Expired.ok, false)
+  assert.ok(t2Expired.errors.includes('attestation_expired'))
+
+  // Insufficient trust tier fails closed
+  const tooLow = await verifyAztec8004Anchor(t2Anchor, { minTrustTier: 3, currentBlock: 1000 })
+  assert.equal(tooLow.ok, false)
+  assert.ok(tooLow.errors.includes('insufficient_trust_tier'))
+
+  // Invalid trust tier (4) fails closed
+  const badTier = { ...cloneBundle().aztec8004, trustTier: 4 }
+  const badTierRes = await verifyAztec8004Anchor(badTier)
+  assert.equal(badTierRes.ok, false)
+  assert.ok(badTierRes.errors.includes('invalid_trust_tier'))
+
+  // T0 Sandbox combined with humanityVerified=true fails closed
+  const mismatchedTier = { ...cloneBundle().aztec8004, trustTier: 0, humanityVerified: true }
+  const mismatchRes = await verifyAztec8004Anchor(mismatchedTier)
+  assert.equal(mismatchRes.ok, false)
+  assert.ok(mismatchRes.errors.includes('trust_tier_humanity_mismatch'))
+})
+
 test('verifyAztec8004Anchor supports live mocked AEX /identity + /registration parity verification', async () => {
   const anchor = cloneBundle().aztec8004
   const expectedSha = anchor.metadataSha256
