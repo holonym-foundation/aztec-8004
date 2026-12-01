@@ -1,6 +1,6 @@
 // Aztec-8004 v0.1 — `AexAgentIdentity` Confidential Know-Your-Agent (KYA) Registry
 //
-// Hybrid public + private Noir smart contract for Aztec v6 (`aztec-nr` v6.0.0):
+// Hybrid public + private Noir smart contract for Aztec v6 (`aztec-nr` v6.1.0):
 //   - PUBLIC state: `agent_records` and `revoked` enable O(1) verification of canonical
 //     `X-AEX-Metadata-SHA256`, TAP `capability_hash`, `humanity_verified`, and instant
 //     revocation by any counterparty, marketplace, or Cyber Port Authority.
@@ -17,7 +17,7 @@ mod controller_note;
 mod test;
 mod types;
 
-use dep::aztec::macros::aztec;
+use aztec::macros::aztec;
 
 #[aztec]
 pub contract AexAgentIdentity {
@@ -30,13 +30,13 @@ pub contract AexAgentIdentity {
         compute_registration_nullifier,
         compute_revocation_nullifier,
     };
-    use dep::aztec::{
+    use aztec::{
         macros::{
-            functions::{external, internal, view},
+            functions::{external, only_self, view},
             storage::storage,
         },
-        messages::message_delivery::MessageDelivery,
-        state_vars::{Map, PrivateMutable, PublicMutable},
+        messages::delivery::MessageDelivery,
+        state_vars::{Map, Owned, PrivateMutable, PublicMutable},
     };
 
     #[storage]
@@ -48,7 +48,7 @@ pub contract AexAgentIdentity {
 
         // PRIVATE: Controller binding encrypted to the human controller's viewing key.
         // Never exposes `controller` or `passport_nullifier` to public L2 state.
-        controller_notes: Map<Field, PrivateMutable<ControllerNote, Context>, Context>,
+        controller_notes: Map<Field, Owned<PrivateMutable<ControllerNote, Context>, Context>, Context>,
     }
 
     /// Privately registers a new `Aztec-8004` agent identity and publishes its public
@@ -76,7 +76,7 @@ pub contract AexAgentIdentity {
         assert(note_randomness != 0, "note_randomness must be non-zero");
         assert_u128_digest_halves(metadata_sha256_hi, metadata_sha256_lo);
 
-        let controller = self.msg_sender().unwrap();
+        let controller = self.msg_sender();
 
         if humanity_verified {
             assert(passport_nullifier != 0, "humanity_verified requires passport_nullifier");
@@ -90,7 +90,7 @@ pub contract AexAgentIdentity {
 
         // Prevent duplicate claiming of the same `agent_id_hash` across all accounts.
         let reg_nullifier = compute_registration_nullifier(agent_id_hash);
-        self.context.push_nullifier(reg_nullifier);
+        self.context.push_nullifier_unsafe(reg_nullifier);
 
         // Initialize the private ControllerNote encrypted to the human controller.
         let note = ControllerNote::new(
@@ -103,8 +103,9 @@ pub contract AexAgentIdentity {
         self.storage
             .controller_notes
             .at(agent_id_hash)
+            .at(controller)
             .initialize(note)
-            .deliver(MessageDelivery.CONSTRAINED_ONCHAIN);
+            .deliver(MessageDelivery::onchain_constrained());
 
         // Enqueue public publication without revealing `controller` or `passport_nullifier`.
         self.enqueue_self._publish_registration(
@@ -131,18 +132,19 @@ pub contract AexAgentIdentity {
         assert(new_randomness != 0, "new_randomness must be non-zero");
         assert_u128_digest_halves(new_metadata_sha256_hi, new_metadata_sha256_lo);
 
-        let caller = self.msg_sender().unwrap();
+        let caller = self.msg_sender();
 
         // Proves controller ownership and rotates note randomness privately.
         self.storage
             .controller_notes
             .at(agent_id_hash)
+            .at(caller)
             .replace(|old_note| {
                 assert(old_note.agent_id_hash == agent_id_hash, "agent_id_hash mismatch");
                 assert(old_note.controller == caller, "only human controller can update metadata");
                 old_note.with_new_randomness(new_randomness)
             })
-            .deliver(MessageDelivery.CONSTRAINED_ONCHAIN);
+            .deliver(MessageDelivery::onchain_constrained());
 
         // Public handler enforces `!revoked[agent_id_hash]` before writing new anchor.
         self.enqueue_self._publish_metadata_update(
@@ -163,20 +165,21 @@ pub contract AexAgentIdentity {
         assert(agent_id_hash != 0, "agent_id_hash must be non-zero");
         assert(new_randomness != 0, "new_randomness must be non-zero");
 
-        let caller = self.msg_sender().unwrap();
+        let caller = self.msg_sender();
 
         self.storage
             .controller_notes
             .at(agent_id_hash)
+            .at(caller)
             .replace(|old_note| {
                 assert(old_note.agent_id_hash == agent_id_hash, "agent_id_hash mismatch");
                 assert(old_note.controller == caller, "only human controller can revoke agent");
                 old_note.with_new_randomness(new_randomness)
             })
-            .deliver(MessageDelivery.CONSTRAINED_ONCHAIN);
+            .deliver(MessageDelivery::onchain_constrained());
 
         let revoke_nullifier = compute_revocation_nullifier(agent_id_hash, caller);
-        self.context.push_nullifier(revoke_nullifier);
+        self.context.push_nullifier_unsafe(revoke_nullifier);
 
         self.enqueue_self._set_revoked(agent_id_hash);
     }
@@ -193,8 +196,10 @@ pub contract AexAgentIdentity {
         assert(agent_id_hash != 0, "agent_id_hash must be non-zero");
         assert(auditor_nonce != 0, "auditor_nonce must be non-zero");
 
-        let caller = self.msg_sender().unwrap();
-        let note = self.storage.controller_notes.at(agent_id_hash).get_note().note;
+        let caller = self.msg_sender();
+        let note_message = self.storage.controller_notes.at(agent_id_hash).at(caller).get_note();
+        let note = note_message.get_note();
+        note_message.deliver(MessageDelivery::onchain_constrained());
 
         assert(note.agent_id_hash == agent_id_hash, "agent_id_hash mismatch");
         assert(note.controller == caller, "only human controller can prove disclosure");
@@ -213,7 +218,7 @@ pub contract AexAgentIdentity {
     // -------------------------------------------------------------------------
 
     #[external("public")]
-    #[internal]
+    #[only_self]
     fn _publish_registration(
         agent_id_hash: Field,
         metadata_sha256_hi: Field,
@@ -238,7 +243,7 @@ pub contract AexAgentIdentity {
     }
 
     #[external("public")]
-    #[internal]
+    #[only_self]
     fn _publish_metadata_update(
         agent_id_hash: Field,
         new_metadata_sha256_hi: Field,
@@ -261,7 +266,7 @@ pub contract AexAgentIdentity {
     }
 
     #[external("public")]
-    #[internal]
+    #[only_self]
     fn _set_revoked(agent_id_hash: Field) {
         let existing = self.storage.agent_records.at(agent_id_hash).read();
         assert(existing.is_registered(), "agent not registered");

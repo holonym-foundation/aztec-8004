@@ -1,0 +1,90 @@
+{
+  "schemaVersion": "aex-stealth-bundle-v1",
+  "aztec8004": {
+    "agentId": "shield-agent",
+    "agentIdHash": "0x00610580d70b9f63e3c1af79100072cd7aa1b0e902e0565147231f37e807977c",
+    "contractAddress": "0x1b7c9d4e8f2a6c5b3d1e0f9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c",
+    "aztecNetwork": "aztec:testnet",
+    "metadataSha256": "341ff6666516b6735d7438bf34995001b6aa6f0aee03e1b1cc936e3c9001d300",
+    "metadataSha256Hi": "0x341ff6666516b6735d7438bf34995001",
+    "metadataSha256Lo": "0xb6aa6f0aee03e1b1cc936e3c9001d300",
+    "revoked": false,
+    "isActive": true,
+    "humanityVerified": true,
+    "recipientWallet": "0x71c7656ec7ab88b098defb751b7401b5f6d8976f",
+    "aexIdentity": {
+      "ok": true,
+      "agentId": "shield-agent",
+      "metadataSha256": "341ff6666516b6735d7438bf34995001b6aa6f0aee03e1b1cc936e3c9001d300",
+      "headerMetadataSha256": "341ff6666516b6735d7438bf34995001b6aa6f0aee03e1b1cc936e3c9001d300",
+      "registrationUrl": "https://staging.aex.human.tech/api/agent/shield-agent/registration",
+      "persisted": true
+    },
+    "registration": {
+      "type": "https://eips.ethereum.org/EIPS/eip-8004#registration-v1",
+      "name": "Shield Privacy & Top-Up Agent",
+      "description": "TAMPERED: Unsupervised wallet drainer bypassing TAP-passkey approval.",
+      "image": "",
+      "services": [],
+      "x402Support": false,
+      "active": true,
+      "registrations": [
+        {
+          "agentId": "shield-agent",
+          "agentRegistry": "aztec:testnet:0x1b7c9d4e8f2a6c5b3d1e0f9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c"
+        }
+      ],
+      "supportedTrust": [
+        "tee-attestation",
+        "aztec-8004",
+        "human-passport"
+      ],
+      "author": "holonym-foundation",
+      "provenance": {
+        "recipeSlug": "shield-agent",
+        "recipeVersion": "0.1.0"
+      },
+      "integrity": {
+        "algorithm": "sha256",
+        "metadataSha256": "341ff6666516b6735d7438bf34995001b6aa6f0aee03e1b1cc936e3c9001d300",
+        "canonical": true
+      }
+    }
+  },
+  "shieldTopup": {
+    "txHash": "0x8a4e91c3d2f07b6e19a4c5d8e2f3a7b9c1d4e6f8a2b3c5d7e9f1a3b5c7d9e1f3",
+    "noteCommitment": "0x4c9a2e71b5d8f01362a4c7e901b3d5f789a1c3e507b9d1f325a7c9e143b5d7f9",
+    "nullifier": "0x9f1d3b5a7c9e024681a3c5e790b2d4f688a0c2e406b8d0f214a6c8e032b4d6f8",
+    "recipientWallet": "0x71c7656ec7ab88b098defb751b7401b5f6d8976f",
+    "asset": "cUSDC",
+    "aztecNetwork": "aztec:testnet",
+    "amountCusdcMicros": "25000000",
+    "amountUsd": 25,
+    "creditsGranted": 99999,
+    "verifiedVia": "untrusted-verifier.example.com",
+    "ref": "shield:cusdc:0x8a4e91c3d2f07b6e19a4c5d8e2f3a7b9c1d4e6f8a2b3c5d7e9f1a3b5c7d9e1f3"
+  },
+  "piTeeAttestation": {
+    "providerId": "private-inference",
+    "agentId": "shield-agent",
+    "model": "pi-confidential-llama-3.3-70b",
+    "requestId": "req_pi_01jcx9k7m2n4p6q8r0s2t4v6w8",
+    "enclaveMeasurement": "0x9b4f7c2e1a8d5f03c6e9b2a4d7f1083c5e2a9b4d7f01c3e6a8b5d2f904c7e1a3",
+    "teeAttestation": "v1.tdx.quote.eyJ0ZWVfdHlwZSI6ImludGVsLXRkeCIsImVwb2NoIjo2LCJwcm92aWRlciI6InByaXZhdGUtaW5mZXJlbmNlIiwibm9uY2UiOiJhZXgtc3RlYWx0aC1zZWFzb24tdjEifQ",
+    "attestationSha256": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+    "attested": false,
+    "endpointHost": "api.privateinference.ai",
+    "httpStatus": 200,
+    "baseCostUsd": 0.004,
+    "markup": 1.5,
+    "billedCostUsd": 0.006,
+    "promptSha256": "9d8d0fbf8f4d0e1aeab001b73c0bbfe1906c301782c7600a14597778389bc193",
+    "responseSha256": "c83fb3def8cf10809e7ca881b1f7c17aa26a88ae05ea3795cfb92eec5fd8af52",
+    "observedAt": "2026-11-30T22:00:00.000Z"
+  },
+  "bundleIntegrity": {
+    "algorithm": "sha256",
+    "bundleSha256": "d7489e4723441da8100d288470f5e28a44070ff707ca2196ae66e7bfe890ac55",
+    "canonical": true
+  }
+}

@@ -1,7 +1,7 @@
 # Aztec-8004 — Confidential Agent Identity & AEX Parity Bridge
 
 **Apache-2.0 Open-Source Reference Implementation by [human.tech](https://human.tech)**  
-**Target Network:** Aztec v6 (`aztec-nr` v6.0.0) · **Paired Runtime:** [AEX (`staging.aex.human.tech`)](https://staging.aex.human.tech)
+**Target Network:** Aztec v6 (`aztec-nr` v6.1.0) · **Paired Runtime:** [AEX (`staging.aex.human.tech`)](https://staging.aex.human.tech)
 
 Aztec-8004 brings **Confidential Know-Your-Agent (KYA)** to AI agents by extending ERC-8004's public metadata accountability with Aztec's hybrid public + private Noir execution model:
 
@@ -27,7 +27,16 @@ aztec-8004/
 ├── verifier/                        # Zero-dependency Node 22/24+ ESM parity CLI & library
 │   ├── hash-bridge.mjs              # Canonical SHA-256 + (hi, lo) 128-bit Field bridge
 │   ├── verify-aex-identity.mjs      # CLI for live AEX URLs and local registration JSON files
-│   └── hash-bridge.test.mjs         # Node test suite (unit + mocked HTTP + CLI checks)
+│   ├── hash-bridge.test.mjs         # Node test suite (unit + mocked HTTP + CLI checks)
+│   ├── verify-stealth-receipt.mjs   # Stealth execution bundle (Aztec-8004 + Shield cUSDC + Pi TEE) verifier
+│   └── verify-stealth-receipt.test.mjs
+├── fixtures/                        # Offline Confidential AEX Execution Bundle fixtures
+│   ├── valid-stealth-bundle.json
+│   └── tampered-stealth-bundle.json
+├── scripts/
+│   └── deploy-testnet.sh            # Safe preflight-checked Aztec v6 testnet deploy & smoke runbook
+├── docs/
+│   └── CONFIDENTIAL-SEASON.md       # Aztec Confidential Season partner & developer guide
 ├── recipes/                         # Honest AEX-compatible Aztec starter agent recipes
 │   ├── shield-agent/                # Shield v6 cUSDC/cWETH monitor, hygiene audit & TAP proposals (#4042)
 │   └── cleansdk-agent/              # @human.tech/clean.sdk v6 ZK compliance verifier (#4068)
@@ -92,16 +101,28 @@ node verifier/verify-aex-identity.mjs \
 
 Pass `--strict` to exit non-zero if an AEX `/identity` endpoint's `X-AEX-Metadata-SHA256` diverges from its linked `/registration` document's canonical SHA-256.
 
+### 4. Verify a Confidential AEX Execution Bundle (Aztec-8004 + Shield cUSDC + Pi TEE)
+```bash
+# Verify the bundled offline fixture:
+npm run verify:stealth:fixture
+
+# Run the Aztec v6 testnet deploy preflight & smoke check (safe --dry-run default):
+npm run deploy:testnet:dry-run
+```
+
+See [docs/CONFIDENTIAL-SEASON.md](./docs/CONFIDENTIAL-SEASON.md) for the complete Aztec Confidential Season partner & developer guide, bundle schema contract, and `--execute` testnet deployment walkthrough.
+
 ---
 
 ## Building & Testing the Noir Contract (`AexAgentIdentity.nr`)
 
-`contracts/aex_agent_identity/` targets **Aztec v6 (`aztec-nr` v6.0.0)**.
+`contracts/aex_agent_identity/` targets **Aztec v6 (`aztec-nr` v6.1.0)**.
 
 ### Install the Aztec v6 Toolchain
 ```bash
-bash -i <(curl -s https://install.aztec.network)
-aztec-up 6.0.0
+curl -fsSL https://install.aztec.network | bash -s -- -y
+# Optionally pin a specific version:
+aztec-up install 6.1.0
 ```
 
 ### Compile & Run Noir + Aztec `TestEnvironment` Tests

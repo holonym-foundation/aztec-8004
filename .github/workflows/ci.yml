@@ -14,9 +14,13 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - name: Run hash-bridge & CLI unit tests
-        run: node --test verifier/hash-bridge.test.mjs
-      - name: Verify starter recipe JSON manifests
+      - name: Run hash-bridge, stealth-receipt & CLI unit tests
+        run: npm test
+      - name: Verify Aztec v6 testnet deploy script syntax & dry-run
+        run: |
+          bash -n scripts/deploy-testnet.sh
+          bash scripts/deploy-testnet.sh --dry-run
+      - name: Verify starter recipe & fixture JSON manifests
         run: |
           node -e '
             const fs = require("fs");
@@ -24,7 +28,9 @@ jobs:
               "recipes/shield-agent/recipe.json",
               "recipes/shield-agent/capabilities.json",
               "recipes/cleansdk-agent/recipe.json",
-              "recipes/cleansdk-agent/capabilities.json"
+              "recipes/cleansdk-agent/capabilities.json",
+              "fixtures/valid-stealth-bundle.json",
+              "fixtures/tampered-stealth-bundle.json"
             ]) {
               JSON.parse(fs.readFileSync(f, "utf8"));
               console.log("OK:", f);
@@ -34,17 +40,20 @@ jobs:
   noir-syntax-check:
     name: Aztec v6 Noir Contract Compile & Test
     runs-on: ubuntu-latest
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
       - name: Install Aztec v6 toolchain
         run: |
-          curl -fsSL https://install.aztec.network | bash -s -- -y || true
+          VERSION=6.1.0 curl -fsSL https://install.aztec.network | VERSION=6.1.0 bash -s -- -y
+          echo "$HOME/.aztec/current/bin" >> "$GITHUB_PATH"
+          echo "$HOME/.aztec/current/node_modules/.bin" >> "$GITHUB_PATH"
           echo "$HOME/.aztec/bin" >> "$GITHUB_PATH"
       - name: Compile and test AexAgentIdentity.nr
         working-directory: contracts/aex_agent_identity
         run: |
-          export PATH="$HOME/.aztec/bin:$PATH"
-          aztec-up 6.0.0
+          export PATH="$HOME/.aztec/current/bin:$HOME/.aztec/current/node_modules/.bin:$HOME/.aztec/bin:$PATH"
+          aztec --version
+          NARGO_BIN="$(command -v nargo || find "$HOME/.aztec" -maxdepth 4 -type f -name nargo 2>/dev/null | head -n 1 || true)"
+          if [ -n "$NARGO_BIN" ]; then "$NARGO_BIN" --version; fi
           aztec compile
           aztec test

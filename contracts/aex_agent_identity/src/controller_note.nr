@@ -4,16 +4,16 @@
 // incoming viewing key. Neither `controller`, `passport_nullifier`, nor `auditor_ovpk_hash`
 // is ever written to public L2 state.
 
-use dep::aztec::{
+use aztec::{
     macros::notes::note,
-    protocol_types::{
+    protocol::{
         address::AztecAddress,
-        traits::{Packable, Serialize},
+        traits::{Deserialize, Packable, Serialize},
     },
 };
 
+#[derive(Deserialize, Eq, Packable, Serialize)]
 #[note]
-#[derive(Eq, Packable, Serialize)]
 pub struct ControllerNote {
     /// Deterministic Field key matching the public `agent_records` map key.
     pub agent_id_hash: Field,

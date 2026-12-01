@@ -16,8 +16,11 @@ use crate::types::{
     sha256_bytes_to_field,
     sha256_bytes_to_hi_lo,
 };
-use dep::aztec::{
-    protocol_types::address::AztecAddress,
+use aztec::{
+    protocol::{
+        address::AztecAddress,
+        traits::FromField,
+    },
     test::helpers::test_environment::TestEnvironment,
 };
 
