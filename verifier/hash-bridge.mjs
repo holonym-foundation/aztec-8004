@@ -9,6 +9,29 @@ import { createHash } from 'node:crypto'
 export const EIP8004_TYPE = 'https://eips.ethereum.org/EIPS/eip-8004#registration-v1'
 export const AGENT_ID_DOMAIN_PREFIX = 'aztec-8004:agent-id:v1:'
 export const CAPABILITY_DOMAIN_PREFIX = 'aztec-8004:capabilities:v1:'
+export const APP_SCOPE_DOMAIN_PREFIX = 'aztec-8004:app-scope:v2:'
+export const ISSUER_ID_DOMAIN_PREFIX = 'aztec-8004:issuer:v2:'
+
+// v0.2 Trust Tiers matching `contracts/aex_agent_identity/src/types.nr`.
+export const MAX_TRUST_TIER = 3
+export const TRUST_TIERS = Object.freeze({
+  0: Object.freeze({ id: 0, code: 'T0', name: 'Sandbox', requiresPassport: false }),
+  1: Object.freeze({ id: 1, code: 'T1', name: 'Unique Human', requiresPassport: true }),
+  2: Object.freeze({ id: 2, code: 'T2', name: 'Compliance/Stealth', requiresPassport: true }),
+  3: Object.freeze({ id: 3, code: 'T3', name: 'Institutional/Sovereign', requiresPassport: true }),
+})
+
+// Exact ASCII-encoded BN254 Field domain separators matching `contracts/aex_agent_identity/src/types.nr`.
+export const AZTEC_8004_DOMAINS = Object.freeze({
+  DOMAIN_REGISTER: '0x414558383030345f52454749535445525f5631',
+  DOMAIN_REVOKE: '0x414558383030345f5245564f4b455f5631',
+  DOMAIN_PASSPORT_NULLIFIER: '0x414558383030345f50415353504f52545f5631',
+  DOMAIN_AUDITOR_DISCLOSURE: '0x414558383030345f41554449544f525f5631',
+  DOMAIN_UNIQUE_SCOPE: '0x414558383030345f554e495155455f53434f50455f5632',
+  DOMAIN_AGENT_SLOT: '0x414558383030345f4147454e545f534c4f545f5632',
+  DOMAIN_EPOCH_RATE_LIMIT: '0x414558383030345f524154455f4c494d49545f5632',
+  DOMAIN_ISSUER_ATTESTATION: '0x414558383030345f4953535545525f4154545f5632',
+})
 
 // BN254 scalar field modulus Fr used by Noir & Aztec circuits.
 export const BN254_FR_MODULUS =
@@ -228,6 +251,111 @@ export function computeCapabilityHash(capabilitiesDoc) {
     capabilityHashBigInt: derived.fieldBigInt,
     capabilityHashDec: derived.fieldDec,
     preimageSha256: derived.sha256Hex,
+  }
+}
+
+/**
+ * Deterministically derive an Aztec-8004 v0.2 `app_scope: Field` from a human-readable scope name:
+ *   be_bytes_31(sha256("aztec-8004:app-scope:v2:" || utf8(appScope)))
+ */
+export function computeAppScopeHash(appScope) {
+  if (typeof appScope !== 'string' || appScope.trim().length === 0) {
+    throw new TypeError('appScope must be a non-empty string.')
+  }
+  const trimmed = appScope.trim()
+  const digest = createHash('sha256')
+    .update(`${APP_SCOPE_DOMAIN_PREFIX}${trimmed}`, 'utf8')
+    .digest()
+  const derived = sha256BufferToFieldHex(digest)
+  return {
+    appScope: trimmed,
+    derivation: 'sha256_be31_field',
+    domainPrefix: APP_SCOPE_DOMAIN_PREFIX,
+    app_scope: derived.fieldHex,
+    appScopeBigInt: derived.fieldBigInt,
+    appScopeDec: derived.fieldDec,
+    preimageSha256: derived.sha256Hex,
+  }
+}
+
+/**
+ * Deterministically derive an Aztec-8004 v0.2 `issuer_id: Field` from a canonical issuer identifier:
+ *   be_bytes_31(sha256("aztec-8004:issuer:v2:" || utf8(issuerId)))
+ */
+export function computeIssuerIdHash(issuerId) {
+  if (typeof issuerId !== 'string' || issuerId.trim().length === 0) {
+    throw new TypeError('issuerId must be a non-empty string.')
+  }
+  const trimmed = issuerId.trim()
+  const digest = createHash('sha256')
+    .update(`${ISSUER_ID_DOMAIN_PREFIX}${trimmed}`, 'utf8')
+    .digest()
+  const derived = sha256BufferToFieldHex(digest)
+  return {
+    issuerId: trimmed,
+    derivation: 'sha256_be31_field',
+    domainPrefix: ISSUER_ID_DOMAIN_PREFIX,
+    issuer_id: derived.fieldHex,
+    issuerIdBigInt: derived.fieldBigInt,
+    issuerIdDec: derived.fieldDec,
+    preimageSha256: derived.sha256Hex,
+  }
+}
+
+/**
+ * Client-side parity validator mirroring `AexAgentIdentity.register_agent_with_tier_and_slot`
+ * v0.2 constraints (trust tier `0..=3`, `maxSlots >= 1`, `0 <= slotIndex < maxSlots`,
+ * optional `attestationExpiryBlock` liveness, and `T1-T3` passport/issuer requirements).
+ */
+export function validateTrustTierAndSlot({
+  trustTier,
+  slotIndex = 0,
+  maxSlots = 1,
+  attestationExpiryBlock = 0,
+  currentBlock = null,
+  hasPassportNullifier = null,
+  hasIssuerAttestation = null,
+} = {}) {
+  const errors = []
+  const MAX_U32 = 0xffffffff
+
+  const tierValid = Number.isInteger(trustTier) && trustTier >= 0 && trustTier <= MAX_TRUST_TIER
+  if (!tierValid) errors.push('invalid_trust_tier')
+
+  const maxSlotsValid = Number.isInteger(maxSlots) && maxSlots >= 1 && maxSlots <= MAX_U32
+  if (!maxSlotsValid) errors.push('invalid_max_slots')
+
+  const slotIndexValid = Number.isInteger(slotIndex) && slotIndex >= 0 && slotIndex <= MAX_U32
+  if (!slotIndexValid) {
+    errors.push('invalid_slot_index')
+  } else if (maxSlotsValid && slotIndex >= maxSlots) {
+    errors.push('slot_index_exceeds_max_slots')
+  }
+
+  const expiryValid =
+    Number.isInteger(attestationExpiryBlock) &&
+    attestationExpiryBlock >= 0 &&
+    attestationExpiryBlock <= MAX_U32
+  if (!expiryValid) {
+    errors.push('invalid_attestation_expiry_block')
+  } else if (
+    currentBlock !== null &&
+    Number.isInteger(currentBlock) &&
+    attestationExpiryBlock > 0 &&
+    currentBlock >= attestationExpiryBlock
+  ) {
+    errors.push('attestation_expired')
+  }
+
+  if (tierValid && trustTier >= 1) {
+    if (hasPassportNullifier === false) errors.push('missing_passport_nullifier')
+    if (hasIssuerAttestation === false) errors.push('missing_issuer_attestation')
+  }
+
+  return {
+    ok: errors.length === 0,
+    errors,
+    tier: tierValid ? TRUST_TIERS[trustTier] : null,
   }
 }
 

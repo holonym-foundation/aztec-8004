@@ -9,15 +9,21 @@ import { dirname, join, resolve } from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import {
+  AZTEC_8004_DOMAINS,
   BN254_FR_MODULUS,
+  MAX_TRUST_TIER,
   MAX_U128,
+  TRUST_TIERS,
   canonicalizeRegistrationDocument,
   computeAgentIdHash,
+  computeAppScopeHash,
   computeCapabilityHash,
+  computeIssuerIdHash,
   hashRegistrationDocument,
   joinAztecFieldsToSha256,
   splitSha256ToAztecFields,
   utf8ToPackedFieldChunks,
+  validateTrustTierAndSlot,
   verifyAexUrl,
   verifyRegistrationDocument,
 } from './hash-bridge.mjs'
@@ -316,4 +322,74 @@ test('CLI verifies local registration JSON + capabilities.json and outputs valid
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
+})
+
+test('Aztec-8004 v0.2 domain separators match contracts/aex_agent_identity/src/types.nr byte-for-byte', () => {
+  const typesNr = readFileSync(
+    join(REPO_ROOT, 'contracts/aex_agent_identity/src/types.nr'),
+    'utf8'
+  )
+  const expectedDomains = Object.entries(AZTEC_8004_DOMAINS)
+  assert.equal(expectedDomains.length, 8)
+  const seen = new Set()
+  for (const [name, hexValue] of expectedDomains) {
+    assert.ok(!seen.has(hexValue), `duplicate domain separator value for ${name}`)
+    seen.add(hexValue)
+    assert.ok(BigInt(hexValue) < BN254_FR_MODULUS, `${name} must fit below BN254 Fr`)
+    const pattern = new RegExp(`pub global ${name}: Field = ${hexValue};`)
+    assert.match(typesNr, pattern, `${name} mismatch with contracts/aex_agent_identity/src/types.nr`)
+  }
+})
+
+test('Aztec-8004 v0.2 computeAppScopeHash, computeIssuerIdHash, and validateTrustTierAndSlot parity', () => {
+  const scopeA = computeAppScopeHash('aex-season-grants')
+  const scopeB = computeAppScopeHash('aex-governance-vote')
+  assert.ok(scopeA.appScopeBigInt > 0n && scopeA.appScopeBigInt < BN254_FR_MODULUS)
+  assert.notEqual(scopeA.app_scope, scopeB.app_scope)
+
+  const issuerA = computeIssuerIdHash('human-passport-v2')
+  const issuerB = computeIssuerIdHash('cleansdk-attestor-v2')
+  assert.ok(issuerA.issuerIdBigInt > 0n && issuerA.issuerIdBigInt < BN254_FR_MODULUS)
+  assert.notEqual(issuerA.issuer_id, issuerB.issuer_id)
+
+  assert.equal(MAX_TRUST_TIER, 3)
+  assert.equal(TRUST_TIERS[2].name, 'Compliance/Stealth')
+
+  // Valid T2 Compliance/Stealth with slot 1 of 3 and future expiry
+  const ok = validateTrustTierAndSlot({
+    trustTier: 2,
+    slotIndex: 1,
+    maxSlots: 3,
+    attestationExpiryBlock: 5000,
+    currentBlock: 1200,
+    hasPassportNullifier: true,
+    hasIssuerAttestation: true,
+  })
+  assert.equal(ok.ok, true)
+  assert.equal(ok.tier.code, 'T2')
+
+  // Invalid tier (4), slot overflow (slot 2 >= max 2), expired block, missing passport
+  const bad = validateTrustTierAndSlot({
+    trustTier: 4,
+    slotIndex: 2,
+    maxSlots: 2,
+    attestationExpiryBlock: 1000,
+    currentBlock: 1000,
+  })
+  assert.equal(bad.ok, false)
+  assert.ok(bad.errors.includes('invalid_trust_tier'))
+  assert.ok(bad.errors.includes('slot_index_exceeds_max_slots'))
+  assert.ok(bad.errors.includes('attestation_expired'))
+
+  // T1 missing passport or issuer attestation fails closed
+  const missingAtt = validateTrustTierAndSlot({
+    trustTier: 1,
+    slotIndex: 0,
+    maxSlots: 2,
+    hasPassportNullifier: false,
+    hasIssuerAttestation: false,
+  })
+  assert.equal(missingAtt.ok, false)
+  assert.ok(missingAtt.errors.includes('missing_passport_nullifier'))
+  assert.ok(missingAtt.errors.includes('missing_issuer_attestation'))
 })
