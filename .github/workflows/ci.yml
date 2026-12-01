@@ -44,12 +44,14 @@ jobs:
       - uses: actions/checkout@v4
       - name: Install Aztec v6 toolchain
         run: |
-          curl -fsSL https://install.aztec.network | bash -s -- -y
+          VERSION=6.1.0 curl -fsSL https://install.aztec.network | VERSION=6.1.0 bash -s -- -y
+          echo "$HOME/.aztec/current/bin" >> "$GITHUB_PATH"
+          echo "$HOME/.aztec/current/node_modules/.bin" >> "$GITHUB_PATH"
           echo "$HOME/.aztec/bin" >> "$GITHUB_PATH"
       - name: Compile and test AexAgentIdentity.nr
         working-directory: contracts/aex_agent_identity
         run: |
-          export PATH="$HOME/.aztec/bin:$PATH"
+          export PATH="$HOME/.aztec/current/bin:$HOME/.aztec/current/node_modules/.bin:$HOME/.aztec/bin:$PATH"
           aztec --version
           nargo --version
           aztec compile

@@ -92,10 +92,15 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-# Include default Aztec CLI bin dir if present on the machine.
-if [[ -d "${HOME:-}/.aztec/bin" ]]; then
-  export PATH="${HOME}/.aztec/bin:${PATH}"
-fi
+# Include default Aztec v6 CLI bin dirs if present on the machine.
+for aztec_bin_dir in \
+  "${HOME:-}/.aztec/bin" \
+  "${HOME:-}/.aztec/current/node_modules/.bin" \
+  "${HOME:-}/.aztec/current/bin"; do
+  if [[ -d "${aztec_bin_dir}" ]]; then
+    export PATH="${aztec_bin_dir}:${PATH}"
+  fi
+done
 
 TMP_DIR=""
 cleanup() {
