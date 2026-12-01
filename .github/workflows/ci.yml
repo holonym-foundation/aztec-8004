@@ -53,6 +53,7 @@ jobs:
         run: |
           export PATH="$HOME/.aztec/current/bin:$HOME/.aztec/current/node_modules/.bin:$HOME/.aztec/bin:$PATH"
           aztec --version
-          nargo --version
+          NARGO_BIN="$(command -v nargo || find "$HOME/.aztec" -maxdepth 4 -type f -name nargo 2>/dev/null | head -n 1 || true)"
+          if [ -n "$NARGO_BIN" ]; then "$NARGO_BIN" --version; fi
           aztec compile
           aztec test
