@@ -40,17 +40,17 @@ jobs:
   noir-syntax-check:
     name: Aztec v6 Noir Contract Compile & Test
     runs-on: ubuntu-latest
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
       - name: Install Aztec v6 toolchain
         run: |
-          curl -fsSL https://install.aztec.network | bash -s -- -y || true
+          curl -fsSL https://install.aztec.network | bash -s -- -y
           echo "$HOME/.aztec/bin" >> "$GITHUB_PATH"
       - name: Compile and test AexAgentIdentity.nr
         working-directory: contracts/aex_agent_identity
         run: |
           export PATH="$HOME/.aztec/bin:$PATH"
-          aztec-up 6.0.0
+          aztec --version
+          nargo --version
           aztec compile
           aztec test

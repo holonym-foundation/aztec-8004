@@ -54,7 +54,7 @@ Before deploying or integrating, note the explicit security invariants enforced 
 
 ## 3. Developer Quickstart (Copy-Paste Commands)
 
-Requires **Node.js >= 22** (zero `npm install` dependencies required for the verifiers). For Noir contract compilation and deployment, install **Aztec v6 (`aztec-up 6.0.0`)**.
+Requires **Node.js >= 22** (zero `npm install` dependencies required for the verifiers). For Noir contract compilation and deployment, install **Aztec v6 (`aztec-up install 6.1.0`)**.
 
 ### Step 1: Run the Full Offline Parity & Stealth Verifier Test Suite
 
@@ -115,8 +115,8 @@ When ready to compile, test, and deploy `AexAgentIdentity.nr` to Aztec v6 testne
 
 ```bash
 # 1. Install Aztec v6 toolchain
-bash -i <(curl -s https://install.aztec.network)
-aztec-up 6.0.0
+curl -fsSL https://install.aztec.network | bash -s -- -y
+aztec-up install 6.1.0
 
 # 2. Export target testnet node and deployer secret key (never echoed by the script)
 export AZTEC_NODE_URL="https://<your-aztec-v6-testnet-node>"

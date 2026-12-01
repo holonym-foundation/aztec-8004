@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Aztec Confidential Season — One-Command Aztec v6 Testnet Deploy & Smoke Runbook
-# Target contract: contracts/aex_agent_identity (AexAgentIdentity.nr, aztec-nr v6.0.0)
+# Target contract: contracts/aex_agent_identity (AexAgentIdentity.nr, aztec-nr v6.1.0)
 #
 # Safety defaults:
 #   - Defaults to --dry-run (never broadcasts transactions or modifies remote state).
@@ -159,8 +159,8 @@ echo "  nargo CLI       : ${NARGO_VERSION}"
 if [[ "${AZTEC_AVAILABLE}" != "1" || "${AZTEC_V6_OK}" != "1" ]]; then
   echo "  [WARN] Aztec v6 CLI is not installed or not pinned to 6.x."
   echo "         Install or upgrade with:"
-  echo "           bash -i <(curl -s https://install.aztec.network)"
-  echo "           aztec-up 6.0.0"
+  echo "           curl -fsSL https://install.aztec.network | bash -s -- -y"
+  echo "           aztec-up install 6.1.0"
 fi
 
 echo "  Env check (values redacted):"
@@ -172,7 +172,7 @@ echo "    AZTEC_SPONSORED_FPC_ADDRESS : [$(env_presence_label AZTEC_SPONSORED_FP
 if [[ "${MODE}" == "execute" ]]; then
   MISSING_PREFLIGHT="0"
   if [[ "${AZTEC_AVAILABLE}" != "1" || "${AZTEC_V6_OK}" != "1" ]]; then
-    echo "  [ERROR] --execute requires Aztec CLI v6 (install via: aztec-up 6.0.0)." >&2
+    echo "  [ERROR] --execute requires Aztec CLI v6 (install via: aztec-up install 6.1.0)." >&2
     MISSING_PREFLIGHT="1"
   fi
   if [[ -z "${AZTEC_NODE_URL:-}" ]]; then
@@ -192,7 +192,7 @@ fi
 # Step 2: Compile AexAgentIdentity.nr
 # ----------------------------------------------------------------------
 echo ""
-echo "[2/5] Compile AexAgentIdentity.nr (aztec-nr v6.0.0)"
+echo "[2/5] Compile AexAgentIdentity.nr (aztec-nr v6.1.0)"
 if [[ "${MODE}" == "dry-run" ]]; then
   echo "  [DRY-RUN] Would run: (cd contracts/aex_agent_identity && aztec compile)"
   echo "  [DRY-RUN] Expected artifact: contracts/aex_agent_identity/target/aex_agent_identity-AexAgentIdentity.json"
@@ -237,7 +237,7 @@ if [[ "${MODE}" == "dry-run" ]]; then
   echo "  [DRY-RUN] Planned deployment sequence (secret key supplied via env only):"
   echo "    1) aztec-wallet import-account --node-url \"\${AZTEC_NODE_URL}\" --alias \"${DEPLOYER_ALIAS}\" --secret-key \"<REDACTED>\""
   echo "    2) aztec-wallet deploy \"${ARTIFACT_PATH}\" --node-url \"\${AZTEC_NODE_URL}\" --from \"${DEPLOYER_ALIAS}\""
-  echo "  [DRY-RUN] Re-run with --execute after installing Aztec v6 (aztec-up 6.0.0) and setting required env vars."
+  echo "  [DRY-RUN] Re-run with --execute after installing Aztec v6 (aztec-up install 6.1.0) and setting required env vars."
 else
   DEPLOY_CLI="aztec-wallet"
   if ! command -v aztec-wallet >/dev/null 2>&1; then

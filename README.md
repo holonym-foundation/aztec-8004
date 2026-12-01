@@ -1,7 +1,7 @@
 # Aztec-8004 — Confidential Agent Identity & AEX Parity Bridge
 
 **Apache-2.0 Open-Source Reference Implementation by [human.tech](https://human.tech)**  
-**Target Network:** Aztec v6 (`aztec-nr` v6.0.0) · **Paired Runtime:** [AEX (`staging.aex.human.tech`)](https://staging.aex.human.tech)
+**Target Network:** Aztec v6 (`aztec-nr` v6.1.0) · **Paired Runtime:** [AEX (`staging.aex.human.tech`)](https://staging.aex.human.tech)
 
 Aztec-8004 brings **Confidential Know-Your-Agent (KYA)** to AI agents by extending ERC-8004's public metadata accountability with Aztec's hybrid public + private Noir execution model:
 
@@ -116,12 +116,13 @@ See [docs/CONFIDENTIAL-SEASON.md](./docs/CONFIDENTIAL-SEASON.md) for the complet
 
 ## Building & Testing the Noir Contract (`AexAgentIdentity.nr`)
 
-`contracts/aex_agent_identity/` targets **Aztec v6 (`aztec-nr` v6.0.0)**.
+`contracts/aex_agent_identity/` targets **Aztec v6 (`aztec-nr` v6.1.0)**.
 
 ### Install the Aztec v6 Toolchain
 ```bash
-bash -i <(curl -s https://install.aztec.network)
-aztec-up 6.0.0
+curl -fsSL https://install.aztec.network | bash -s -- -y
+# Optionally pin a specific version:
+aztec-up install 6.1.0
 ```
 
 ### Compile & Run Noir + Aztec `TestEnvironment` Tests

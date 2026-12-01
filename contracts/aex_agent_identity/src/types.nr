@@ -10,7 +10,7 @@
 //     less than BN254 Fr and identical across Noir, Node.js (`verifier/hash-bridge.mjs`),
 //     and EVM/Solidity verifiers.
 
-use dep::aztec::protocol_types::{
+use aztec::protocol::{
     address::AztecAddress,
     hash::poseidon2_hash,
     traits::{Deserialize, Packable, Serialize, ToField},

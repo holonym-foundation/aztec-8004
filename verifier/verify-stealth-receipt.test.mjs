@@ -334,7 +334,7 @@ test('scripts/deploy-testnet.sh passes bash -n, exits 0 on --dry-run without azt
   const strippedPath = `${dirname(process.execPath)}:/usr/bin:/bin`
 
   try {
-    // 1) --dry-run with aztec CLI absent exits 0, reports exact `aztec-up 6.0.0`, and runs verifiers
+    // 1) --dry-run with aztec CLI absent exits 0, reports exact `aztec-up install 6.1.0`, and runs verifiers
     const dryRun = spawnSync('bash', [DEPLOY_SCRIPT_PATH, '--dry-run'], {
       encoding: 'utf8',
       env: {
@@ -345,7 +345,7 @@ test('scripts/deploy-testnet.sh passes bash -n, exits 0 on --dry-run without azt
       },
     })
     assert.equal(dryRun.status, 0, `stderr: ${dryRun.stderr}\nstdout: ${dryRun.stdout}`)
-    assert.match(dryRun.stdout, /aztec-up 6\.0\.0/)
+    assert.match(dryRun.stdout, /aztec-up install 6\.1\.0/)
     assert.match(dryRun.stdout, /Overall Status\s+:\s+VERIFIED/)
     assert.match(dryRun.stdout, /AZTEC_DEPLOYER_SECRET_KEY\s+:\s+\[SET\]/)
     assert.match(dryRun.stdout, /DRY-RUN COMPLETE/)
@@ -363,7 +363,7 @@ test('scripts/deploy-testnet.sh passes bash -n, exits 0 on --dry-run without azt
       },
     })
     assert.notEqual(execFail.status, 0)
-    assert.match(execFail.stderr, /aztec-up 6\.0\.0/)
+    assert.match(execFail.stderr, /aztec-up install 6\.1\.0/)
     assert.ok(!execFail.stdout.includes(secretSentinel), 'Secret leaked to stdout on --execute!')
     assert.ok(!execFail.stderr.includes(secretSentinel), 'Secret leaked to stderr on --execute!')
   } finally {
