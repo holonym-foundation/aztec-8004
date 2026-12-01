@@ -23,6 +23,8 @@ import { dirname, join, resolve } from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import {
+  MAX_TRUST_TIER,
+  TRUST_TIERS,
   canonicalizeJson,
   computeAgentIdHash,
   joinAztecFieldsToSha256,
@@ -237,7 +239,13 @@ export function createNullifierReplayGuard(initialNullifiers = [], initialTxHash
  */
 export async function verifyAztec8004Anchor(
   anchor,
-  { identityUrl = null, fetchImpl = globalThis.fetch, expectedNetwork = null } = {}
+  {
+    identityUrl = null,
+    fetchImpl = globalThis.fetch,
+    expectedNetwork = null,
+    minTrustTier = null,
+    currentBlock = null,
+  } = {}
 ) {
   const errors = []
   const checks = {}
@@ -309,6 +317,73 @@ export async function verifyAztec8004Anchor(
     errors.push('agent_inactive')
   } else {
     checks.isActive = record.isActive === true ? true : null
+  }
+
+  // 4b. Optional v0.2 Trust Tier (0..=3) & Attestation Expiry Block checks
+  let trustTier = null
+  const rawTrustTier = record.trustTier ?? record.trust_tier
+  if (rawTrustTier !== undefined && rawTrustTier !== null) {
+    const validTier =
+      typeof rawTrustTier === 'number' &&
+      Number.isInteger(rawTrustTier) &&
+      rawTrustTier >= 0 &&
+      rawTrustTier <= MAX_TRUST_TIER
+    checks.trustTierValid = validTier
+    if (!validTier) {
+      errors.push('invalid_trust_tier')
+    } else {
+      trustTier = rawTrustTier
+      if (record.humanityVerified === true && trustTier === 0) {
+        checks.trustTierMatchesHumanity = false
+        errors.push('trust_tier_humanity_mismatch')
+      } else if (record.humanityVerified === false && trustTier >= 1) {
+        checks.trustTierMatchesHumanity = false
+        errors.push('trust_tier_humanity_mismatch')
+      } else {
+        checks.trustTierMatchesHumanity = true
+      }
+      if (minTrustTier !== null && trustTier < minTrustTier) {
+        checks.trustTierMeetsMinimum = false
+        errors.push('insufficient_trust_tier')
+      } else if (minTrustTier !== null) {
+        checks.trustTierMeetsMinimum = true
+      }
+    }
+  } else {
+    checks.trustTierValid = null
+    if (minTrustTier !== null) {
+      checks.trustTierMeetsMinimum = false
+      errors.push('missing_trust_tier')
+    }
+  }
+
+  let attestationExpiryBlock = null
+  const rawExpiryBlock = record.attestationExpiryBlock ?? record.attestation_expiry_block
+  if (rawExpiryBlock !== undefined && rawExpiryBlock !== null) {
+    const validExpiry =
+      typeof rawExpiryBlock === 'number' &&
+      Number.isInteger(rawExpiryBlock) &&
+      rawExpiryBlock >= 0 &&
+      rawExpiryBlock <= 0xffffffff
+    checks.attestationExpiryBlockValid = validExpiry
+    if (!validExpiry) {
+      errors.push('invalid_attestation_expiry_block')
+    } else {
+      attestationExpiryBlock = rawExpiryBlock
+      if (
+        currentBlock !== null &&
+        Number.isInteger(currentBlock) &&
+        attestationExpiryBlock > 0 &&
+        currentBlock >= attestationExpiryBlock
+      ) {
+        checks.attestationNotExpired = false
+        errors.push('attestation_expired')
+      } else if (currentBlock !== null) {
+        checks.attestationNotExpired = true
+      }
+    }
+  } else {
+    checks.attestationExpiryBlockValid = null
   }
 
   // 5. Metadata SHA-256 & Aztec (hi, lo) 128-bit Field parity
@@ -466,6 +541,9 @@ export async function verifyAztec8004Anchor(
             metadataSha256,
             metadata_sha256_hi: splitFields.metadata_sha256_hi,
             metadata_sha256_lo: splitFields.metadata_sha256_lo,
+            trustTier,
+            trustTierLabel: trustTier !== null ? TRUST_TIERS[trustTier].name : null,
+            attestationExpiryBlock,
           }
         : null,
   }
