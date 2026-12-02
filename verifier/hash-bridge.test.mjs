@@ -324,13 +324,13 @@ test('CLI verifies local registration JSON + capabilities.json and outputs valid
   }
 })
 
-test('Aztec-8004 v0.2 domain separators match contracts/aex_agent_identity/src/types.nr byte-for-byte', () => {
+test('Aztec-8004 v0.2/v0.3 domain separators match contracts/aex_agent_identity/src/types.nr byte-for-byte', () => {
   const typesNr = readFileSync(
     join(REPO_ROOT, 'contracts/aex_agent_identity/src/types.nr'),
     'utf8'
   )
   const expectedDomains = Object.entries(AZTEC_8004_DOMAINS)
-  assert.equal(expectedDomains.length, 8)
+  assert.equal(expectedDomains.length, 9)
   const seen = new Set()
   for (const [name, hexValue] of expectedDomains) {
     assert.ok(!seen.has(hexValue), `duplicate domain separator value for ${name}`)

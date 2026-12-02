@@ -1,4 +1,4 @@
-// Unit & Aztec TestEnvironment tests for `AexAgentIdentity` (`Aztec-8004` v0.2).
+// Unit & Aztec TestEnvironment tests for `AexAgentIdentity` (`Aztec-8004` v0.3).
 //
 // Run with Aztec v6 toolchain:
 //   cd contracts/aex_agent_identity && aztec test
@@ -7,6 +7,8 @@
 use crate::AexAgentIdentity;
 use crate::controller_note::ControllerNote;
 use crate::types::{
+    IssuerKeyRecord,
+    MAX_PYTHIA_RISK_WEIGHT_BPS,
     PublicAgentRecord,
     TRUST_TIER_COMPLIANCE_STEALTH,
     TRUST_TIER_INSTITUTIONAL_SOVEREIGN,
@@ -17,9 +19,11 @@ use crate::types::{
     compute_auditor_disclosure_commitment,
     compute_epoch_rate_limit_nullifier,
     compute_issuer_attestation_digest,
+    compute_issuer_pubkey_hash,
     compute_passport_binding,
     compute_registration_nullifier,
     compute_revocation_nullifier,
+    compute_signed_attestation_message_hash,
     compute_unique_scope_nullifier,
     sha256_bytes_to_field,
     sha256_bytes_to_hi_lo,
@@ -27,7 +31,7 @@ use crate::types::{
 use aztec::{
     protocol::{
         address::AztecAddress,
-        traits::FromField,
+        traits::{FromField, Packable, ToField},
     },
     test::helpers::test_environment::TestEnvironment,
 };
@@ -61,6 +65,44 @@ global GRANT_APP_SCOPE: Field = 0x4752414e545f53434f50455f5632;
 global VOTE_APP_SCOPE: Field = 0x564f54455f53434f50455f5632;
 global RATE_APP_SCOPE: Field = 0x535741524d5f524154455f5632;
 global HUMAN_PASSPORT_ISSUER_ID: Field = 0x48554d414e5f50415353504f52545f495353554552;
+
+// -----------------------------------------------------------------------------
+// v0.3 TEST_ONLY_VECTOR secp256k1 public keys & ECDSA signatures (NEVER for production)
+// Generated deterministically via `verifier/issuer-attestation.mjs`.
+// -----------------------------------------------------------------------------
+
+// TEST_ONLY_VECTOR:aztec-8004:v0.3:human-passport-issuer
+global TEST_TRUSTED_ISSUER_PUB_X: [u8; 32] = [
+    0x7d, 0xc2, 0x44, 0xc4, 0xa3, 0x41, 0xfb, 0xf4, 0xb4, 0x33, 0x38, 0x8c, 0x38, 0x9e, 0x6f, 0xf8,
+    0xcb, 0x08, 0xa6, 0x03, 0xc2, 0x26, 0x2e, 0x46, 0x97, 0x90, 0x6b, 0xb2, 0x96, 0x95, 0xfa, 0x0e,
+];
+global TEST_TRUSTED_ISSUER_PUB_Y: [u8; 32] = [
+    0x25, 0xf0, 0xac, 0xd0, 0x16, 0x52, 0xc7, 0x52, 0x5d, 0x0d, 0x35, 0x2d, 0xcd, 0xd7, 0xce, 0xc0,
+    0x83, 0xaf, 0x74, 0x0d, 0x55, 0x49, 0xfd, 0x5c, 0x54, 0x51, 0xe0, 0xa9, 0xce, 0xfb, 0x79, 0x9c,
+];
+
+// TEST_ONLY_VECTOR:aztec-8004:v0.3:rogue-attacker-issuer
+global TEST_ATTACKER_PUB_X: [u8; 32] = [
+    0x87, 0x73, 0x89, 0xc0, 0x39, 0xb8, 0x1b, 0xdc, 0xd0, 0xc7, 0x1b, 0x02, 0xc9, 0x4c, 0x43, 0x84,
+    0xb1, 0xcc, 0xe1, 0xdd, 0xd9, 0x4e, 0x5e, 0x5d, 0x84, 0x9c, 0x14, 0x0e, 0x79, 0x2c, 0x75, 0xe7,
+];
+global TEST_ATTACKER_PUB_Y: [u8; 32] = [
+    0x75, 0x3e, 0xd3, 0x39, 0xe4, 0x6c, 0x1c, 0xa0, 0x6f, 0x3f, 0x6c, 0x88, 0x5f, 0xd1, 0xdb, 0x5c,
+    0x6b, 0xdb, 0x57, 0x1c, 0x7b, 0xcc, 0x2b, 0x68, 0xc5, 0x0f, 0xa6, 0x96, 0x5f, 0x10, 0x24, 0xab,
+];
+
+// Pure Noir <-> Node parity vector for controller = 0x1234, passport = 0x9988776655443322,
+// trust_tier = 2, max_slots = 3, expiry = 100000.
+global TEST_UNIT_MSG_HASH: [u8; 32] = [
+    0xf9, 0xa4, 0x0e, 0x13, 0x86, 0x6b, 0xf7, 0x39, 0xda, 0x86, 0x06, 0x43, 0x0e, 0x15, 0x8b, 0x82,
+    0x45, 0x20, 0xfb, 0x9b, 0x8d, 0xb7, 0x58, 0xf5, 0x09, 0xb2, 0x78, 0x18, 0x99, 0xcd, 0x93, 0xaf,
+];
+global TEST_UNIT_SIG: [u8; 64] = [
+    0x0f, 0x9f, 0xa4, 0xf1, 0xee, 0xc9, 0x32, 0xfc, 0x06, 0xfb, 0xe9, 0xb7, 0xe3, 0x45, 0xe8, 0x4a,
+    0xe8, 0xe3, 0x67, 0x81, 0x19, 0x79, 0xa5, 0x24, 0x8b, 0x5c, 0x8b, 0x8b, 0x15, 0xe5, 0x27, 0x9c,
+    0x20, 0x24, 0x4a, 0xd4, 0x6f, 0x55, 0x03, 0xcf, 0xd0, 0xd2, 0x8c, 0xa6, 0xcb, 0x67, 0x15, 0x38,
+    0x4b, 0x68, 0x0e, 0xad, 0x01, 0x7d, 0x44, 0xde, 0x8a, 0x5f, 0xa9, 0xb6, 0x19, 0xef, 0x3b, 0xc9,
+];
 
 // -----------------------------------------------------------------------------
 // Pure Noir unit tests (parity with `verifier/hash-bridge.mjs` & v0.2 domain separation)
@@ -201,14 +243,23 @@ fn test_v02_domain_separation_and_attestation_digest() {
 }
 
 // -----------------------------------------------------------------------------
-// Aztec TestEnvironment contract integration tests (v0.1 backward compatibility)
+// Aztec TestEnvironment contract integration tests (v0.1 + v0.2 + v0.3)
 // -----------------------------------------------------------------------------
 
-unconstrained fn setup() -> (TestEnvironment, AztecAddress, AztecAddress, AztecAddress) {
+unconstrained fn setup_with_admin() -> (TestEnvironment, AztecAddress, AztecAddress, AztecAddress, AztecAddress) {
     let mut env = TestEnvironment::new();
+    let admin = env.create_light_account();
     let controller = env.create_light_account();
     let stranger = env.create_light_account();
-    let contract_addr = env.deploy("AexAgentIdentity").without_initializer();
+    let contract_addr = env.deploy("AexAgentIdentity").with_public_initializer(
+        admin,
+        AexAgentIdentity::interface().constructor(admin),
+    );
+    (env, contract_addr, admin, controller, stranger)
+}
+
+unconstrained fn setup() -> (TestEnvironment, AztecAddress, AztecAddress, AztecAddress) {
+    let (env, contract_addr, _admin, controller, stranger) = setup_with_admin();
     (env, contract_addr, controller, stranger)
 }
 
@@ -1181,6 +1232,403 @@ unconstrained fn test_v02_invalid_issuer_attestation_rejected() {
             0xdeadbeef,
             0,
             7401,
+        ),
+    );
+}
+
+// -----------------------------------------------------------------------------
+// Aztec-8004 v0.3 unit & TXE tests: in-circuit secp256k1 ECDSA verification,
+// authorized-issuer registry, tier caps, and Pythia Abuse Oracle quarantine
+// -----------------------------------------------------------------------------
+
+// Deterministic TXE light account #2 (`controller` from `setup_with_admin()`) & signed vectors.
+// Synced via Node `verifier/issuer-attestation.mjs` against Aztec v6.1.0 TXE.
+global TEST_TXE_PASSPORT_NULLIFIER: Field = 0x5000600070008000;
+global TEST_TXE_MAX_SLOTS: u32 = 3;
+global TEST_TXE_EXPIRY_BLOCK: u32 = 100000;
+global TEST_TXE_CONTROLLER_FIELD: Field = 0x1;
+global TEST_TXE_VALID_T2_SIG: [u8; 64] = TEST_UNIT_SIG;
+global TEST_TXE_ATTACKER_T2_SIG: [u8; 64] = TEST_UNIT_SIG;
+global TEST_TXE_ESCALATED_T3_SIG: [u8; 64] = TEST_UNIT_SIG;
+
+#[test]
+fn test_v03_issuer_key_record_pack_unpack_roundtrip() {
+    let empty = IssuerKeyRecord::empty();
+    assert_eq(empty.pack(), [0, 0, 0]);
+    assert_eq(IssuerKeyRecord::unpack([0, 0, 0]), empty);
+    assert(!empty.has_nonzero_pubkey());
+    assert(!empty.is_active_and_unquarantined());
+
+    let record = IssuerKeyRecord {
+        pub_key_x: TEST_TRUSTED_ISSUER_PUB_X,
+        pub_key_y: TEST_TRUSTED_ISSUER_PUB_Y,
+        active: true,
+        max_grantable_tier: TRUST_TIER_COMPLIANCE_STEALTH,
+        pythia_risk_weight_bps: MAX_PYTHIA_RISK_WEIGHT_BPS,
+    };
+    let packed = record.pack();
+    let unpacked = IssuerKeyRecord::unpack(packed);
+    assert_eq(unpacked, record);
+    assert(unpacked.has_nonzero_pubkey());
+    assert(unpacked.is_active_and_unquarantined());
+
+    // Arbitrary / non-canonical Field values must never fail `unpack`.
+    let _ = IssuerKeyRecord::unpack([-1, -1, -1]);
+
+    // Distinct public keys must produce distinct Poseidon2 key hashes.
+    let trusted_hash =
+        compute_issuer_pubkey_hash(TEST_TRUSTED_ISSUER_PUB_X, TEST_TRUSTED_ISSUER_PUB_Y);
+    let attacker_hash = compute_issuer_pubkey_hash(TEST_ATTACKER_PUB_X, TEST_ATTACKER_PUB_Y);
+    assert(trusted_hash != attacker_hash, "distinct issuer pubkeys must produce distinct hashes");
+}
+
+#[test]
+fn test_v03_signed_attestation_message_hash_and_ecdsa_parity() {
+    let controller = AztecAddress::from_field(0x1234);
+    let msg_hash = compute_signed_attestation_message_hash(
+        HUMAN_PASSPORT_ISSUER_ID,
+        controller,
+        0x9988776655443322,
+        TRUST_TIER_COMPLIANCE_STEALTH,
+        3,
+        100000,
+    );
+    assert_eq(msg_hash, TEST_UNIT_MSG_HASH);
+
+    // Valid secp256k1 signature generated by Node `verifier/issuer-attestation.mjs` MUST verify in Noir.
+    assert(std::ecdsa_secp256k1::verify_signature(
+        TEST_TRUSTED_ISSUER_PUB_X,
+        TEST_TRUSTED_ISSUER_PUB_Y,
+        TEST_UNIT_SIG,
+        msg_hash,
+    ));
+
+    // Flipping 1 bit in signature MUST return false.
+    let mut tampered_sig = TEST_UNIT_SIG;
+    tampered_sig[0] = tampered_sig[0] ^ 1;
+    assert(!std::ecdsa_secp256k1::verify_signature(
+        TEST_TRUSTED_ISSUER_PUB_X,
+        TEST_TRUSTED_ISSUER_PUB_Y,
+        tampered_sig,
+        msg_hash,
+    ));
+
+    // Wrong public key MUST return false.
+    assert(!std::ecdsa_secp256k1::verify_signature(
+        TEST_ATTACKER_PUB_X,
+        TEST_ATTACKER_PUB_Y,
+        TEST_UNIT_SIG,
+        msg_hash,
+    ));
+}
+
+#[test]
+unconstrained fn test_v03_admin_issuer_registry_and_quarantine() {
+    let (mut env, contract_addr, admin, _controller, _stranger) = setup_with_admin();
+
+    assert_eq(env.view_public(AexAgentIdentity::at(contract_addr).get_admin()), admin);
+    assert(!env.view_public(
+        AexAgentIdentity::at(contract_addr).is_issuer_active(HUMAN_PASSPORT_ISSUER_ID),
+    ));
+
+    env.call_public(
+        admin,
+        AexAgentIdentity::at(contract_addr).set_authorized_issuer(
+            HUMAN_PASSPORT_ISSUER_ID,
+            TEST_TRUSTED_ISSUER_PUB_X,
+            TEST_TRUSTED_ISSUER_PUB_Y,
+            TRUST_TIER_COMPLIANCE_STEALTH,
+            MAX_PYTHIA_RISK_WEIGHT_BPS,
+            true,
+        ),
+    );
+
+    let stored: IssuerKeyRecord = env.view_public(
+        AexAgentIdentity::at(contract_addr).get_issuer(HUMAN_PASSPORT_ISSUER_ID),
+    );
+    assert_eq(stored.pub_key_x, TEST_TRUSTED_ISSUER_PUB_X);
+    assert_eq(stored.pub_key_y, TEST_TRUSTED_ISSUER_PUB_Y);
+    assert(stored.active);
+    assert_eq(stored.max_grantable_tier, TRUST_TIER_COMPLIANCE_STEALTH);
+    assert_eq(stored.pythia_risk_weight_bps, MAX_PYTHIA_RISK_WEIGHT_BPS);
+    assert(env.view_public(
+        AexAgentIdentity::at(contract_addr).is_issuer_active(HUMAN_PASSPORT_ISSUER_ID),
+    ));
+
+    // Pythia Abuse Oracle quarantine sets active = false, pythia_risk_weight_bps = 0.
+    env.call_public(
+        admin,
+        AexAgentIdentity::at(contract_addr).quarantine_issuer(HUMAN_PASSPORT_ISSUER_ID),
+    );
+    let quarantined: IssuerKeyRecord = env.view_public(
+        AexAgentIdentity::at(contract_addr).get_issuer(HUMAN_PASSPORT_ISSUER_ID),
+    );
+    assert(!quarantined.active);
+    assert_eq(quarantined.pythia_risk_weight_bps, 0);
+    assert_eq(quarantined.pub_key_x, TEST_TRUSTED_ISSUER_PUB_X);
+    assert(!env.view_public(
+        AexAgentIdentity::at(contract_addr).is_issuer_active(HUMAN_PASSPORT_ISSUER_ID),
+    ));
+}
+
+#[test(should_fail_with = "only admin can manage authorized issuers")]
+unconstrained fn test_v03_non_admin_cannot_set_issuer() {
+    let (mut env, contract_addr, _admin, _controller, stranger) = setup_with_admin();
+    env.call_public(
+        stranger,
+        AexAgentIdentity::at(contract_addr).set_authorized_issuer(
+            HUMAN_PASSPORT_ISSUER_ID,
+            TEST_ATTACKER_PUB_X,
+            TEST_ATTACKER_PUB_Y,
+            TRUST_TIER_INSTITUTIONAL_SOVEREIGN,
+            MAX_PYTHIA_RISK_WEIGHT_BPS,
+            true,
+        ),
+    );
+}
+
+#[test(should_fail_with = "only admin can quarantine issuer")]
+unconstrained fn test_v03_non_admin_cannot_quarantine_issuer() {
+    let (mut env, contract_addr, admin, _controller, stranger) = setup_with_admin();
+    env.call_public(
+        admin,
+        AexAgentIdentity::at(contract_addr).set_authorized_issuer(
+            HUMAN_PASSPORT_ISSUER_ID,
+            TEST_TRUSTED_ISSUER_PUB_X,
+            TEST_TRUSTED_ISSUER_PUB_Y,
+            TRUST_TIER_COMPLIANCE_STEALTH,
+            MAX_PYTHIA_RISK_WEIGHT_BPS,
+            true,
+        ),
+    );
+    env.call_public(
+        stranger,
+        AexAgentIdentity::at(contract_addr).quarantine_issuer(HUMAN_PASSPORT_ISSUER_ID),
+    );
+}
+
+#[test]
+unconstrained fn test_v03_signed_attestation_valid_end_to_end() {
+    let (mut env, contract_addr, admin, controller, _stranger) = setup_with_admin();
+    assert_eq(controller.to_field(), TEST_TXE_CONTROLLER_FIELD);
+
+    env.call_public(
+        admin,
+        AexAgentIdentity::at(contract_addr).set_authorized_issuer(
+            HUMAN_PASSPORT_ISSUER_ID,
+            TEST_TRUSTED_ISSUER_PUB_X,
+            TEST_TRUSTED_ISSUER_PUB_Y,
+            TRUST_TIER_COMPLIANCE_STEALTH,
+            MAX_PYTHIA_RISK_WEIGHT_BPS,
+            true,
+        ),
+    );
+
+    env.call_private(
+        controller,
+        AexAgentIdentity::at(contract_addr).register_agent_with_signed_attestation(
+            STAGING_PRIVACY_GUARD_AGENT_ID_HASH,
+            STAGING_PRIVACY_GUARD_SHA256_HI,
+            STAGING_PRIVACY_GUARD_SHA256_LO,
+            0x5555,
+            REG_APP_SCOPE,
+            HUMAN_PASSPORT_ISSUER_ID,
+            TEST_TRUSTED_ISSUER_PUB_X,
+            TEST_TRUSTED_ISSUER_PUB_Y,
+            TEST_TXE_VALID_T2_SIG,
+            TEST_TXE_PASSPORT_NULLIFIER,
+            TRUST_TIER_COMPLIANCE_STEALTH,
+            TEST_TXE_MAX_SLOTS,
+            0,
+            TEST_TXE_EXPIRY_BLOCK,
+            0x9999,
+            8001,
+        ),
+    );
+
+    let record: PublicAgentRecord = env.view_public(
+        AexAgentIdentity::at(contract_addr).get_agent_record(STAGING_PRIVACY_GUARD_AGENT_ID_HASH),
+    );
+    assert(record.humanity_verified);
+    assert_eq(record.trust_tier, TRUST_TIER_COMPLIANCE_STEALTH);
+    assert_eq(record.attestation_expiry_block, TEST_TXE_EXPIRY_BLOCK);
+    assert_eq(record.metadata_sha256_hi, STAGING_PRIVACY_GUARD_SHA256_HI);
+    assert_eq(record.metadata_sha256_lo, STAGING_PRIVACY_GUARD_SHA256_LO);
+    assert(env.view_public(
+        AexAgentIdentity::at(contract_addr).is_active(STAGING_PRIVACY_GUARD_AGENT_ID_HASH),
+    ));
+
+    // Confirm encrypted ControllerNote works seamlessly with v0.2 1:1 unique action proof.
+    let emitted: Field = env.call_private(
+        controller,
+        AexAgentIdentity::at(contract_addr).prove_unique_human_action_private(
+            STAGING_PRIVACY_GUARD_AGENT_ID_HASH,
+            GRANT_APP_SCOPE,
+        ),
+    );
+    assert_eq(emitted, compute_unique_scope_nullifier(GRANT_APP_SCOPE, TEST_TXE_PASSPORT_NULLIFIER));
+}
+
+#[test(should_fail_with = "invalid secp256k1 issuer signature")]
+unconstrained fn test_v03_signed_attestation_tampered_sig_rejected() {
+    let (mut env, contract_addr, admin, controller, _stranger) = setup_with_admin();
+    env.call_public(
+        admin,
+        AexAgentIdentity::at(contract_addr).set_authorized_issuer(
+            HUMAN_PASSPORT_ISSUER_ID,
+            TEST_TRUSTED_ISSUER_PUB_X,
+            TEST_TRUSTED_ISSUER_PUB_Y,
+            TRUST_TIER_COMPLIANCE_STEALTH,
+            MAX_PYTHIA_RISK_WEIGHT_BPS,
+            true,
+        ),
+    );
+
+    let mut tampered_sig = TEST_TXE_VALID_T2_SIG;
+    tampered_sig[0] = tampered_sig[0] ^ 1;
+
+    env.call_private(
+        controller,
+        AexAgentIdentity::at(contract_addr).register_agent_with_signed_attestation(
+            STAGING_PRIVACY_GUARD_AGENT_ID_HASH,
+            STAGING_PRIVACY_GUARD_SHA256_HI,
+            STAGING_PRIVACY_GUARD_SHA256_LO,
+            0x5555,
+            REG_APP_SCOPE,
+            HUMAN_PASSPORT_ISSUER_ID,
+            TEST_TRUSTED_ISSUER_PUB_X,
+            TEST_TRUSTED_ISSUER_PUB_Y,
+            tampered_sig,
+            TEST_TXE_PASSPORT_NULLIFIER,
+            TRUST_TIER_COMPLIANCE_STEALTH,
+            TEST_TXE_MAX_SLOTS,
+            0,
+            TEST_TXE_EXPIRY_BLOCK,
+            0x9999,
+            8002,
+        ),
+    );
+}
+
+#[test(should_fail_with = "unauthorized issuer public key")]
+unconstrained fn test_v03_signed_attestation_unauthorized_pubkey_rejected() {
+    let (mut env, contract_addr, admin, controller, _stranger) = setup_with_admin();
+    env.call_public(
+        admin,
+        AexAgentIdentity::at(contract_addr).set_authorized_issuer(
+            HUMAN_PASSPORT_ISSUER_ID,
+            TEST_TRUSTED_ISSUER_PUB_X,
+            TEST_TRUSTED_ISSUER_PUB_Y,
+            TRUST_TIER_COMPLIANCE_STEALTH,
+            MAX_PYTHIA_RISK_WEIGHT_BPS,
+            true,
+        ),
+    );
+
+    // Self-signed attacker key passes private ECDSA verify, then fails closed on public issuer check!
+    env.call_private(
+        controller,
+        AexAgentIdentity::at(contract_addr).register_agent_with_signed_attestation(
+            STAGING_PRIVACY_GUARD_AGENT_ID_HASH,
+            STAGING_PRIVACY_GUARD_SHA256_HI,
+            STAGING_PRIVACY_GUARD_SHA256_LO,
+            0x5555,
+            REG_APP_SCOPE,
+            HUMAN_PASSPORT_ISSUER_ID,
+            TEST_ATTACKER_PUB_X,
+            TEST_ATTACKER_PUB_Y,
+            TEST_TXE_ATTACKER_T2_SIG,
+            TEST_TXE_PASSPORT_NULLIFIER,
+            TRUST_TIER_COMPLIANCE_STEALTH,
+            TEST_TXE_MAX_SLOTS,
+            0,
+            TEST_TXE_EXPIRY_BLOCK,
+            0x9999,
+            8003,
+        ),
+    );
+}
+
+#[test(should_fail_with = "trust_tier exceeds issuer max_grantable_tier")]
+unconstrained fn test_v03_signed_attestation_tier_escalation_rejected() {
+    let (mut env, contract_addr, admin, controller, _stranger) = setup_with_admin();
+    env.call_public(
+        admin,
+        AexAgentIdentity::at(contract_addr).set_authorized_issuer(
+            HUMAN_PASSPORT_ISSUER_ID,
+            TEST_TRUSTED_ISSUER_PUB_X,
+            TEST_TRUSTED_ISSUER_PUB_Y,
+            TRUST_TIER_COMPLIANCE_STEALTH, // capped at T2
+            MAX_PYTHIA_RISK_WEIGHT_BPS,
+            true,
+        ),
+    );
+
+    // Issuer capped at T2 attempts to grant T3 -> fails closed on public tier-ceiling check!
+    env.call_private(
+        controller,
+        AexAgentIdentity::at(contract_addr).register_agent_with_signed_attestation(
+            STAGING_PRIVACY_GUARD_AGENT_ID_HASH,
+            STAGING_PRIVACY_GUARD_SHA256_HI,
+            STAGING_PRIVACY_GUARD_SHA256_LO,
+            0x5555,
+            REG_APP_SCOPE,
+            HUMAN_PASSPORT_ISSUER_ID,
+            TEST_TRUSTED_ISSUER_PUB_X,
+            TEST_TRUSTED_ISSUER_PUB_Y,
+            TEST_TXE_ESCALATED_T3_SIG,
+            TEST_TXE_PASSPORT_NULLIFIER,
+            TRUST_TIER_INSTITUTIONAL_SOVEREIGN,
+            TEST_TXE_MAX_SLOTS,
+            0,
+            TEST_TXE_EXPIRY_BLOCK,
+            0x9999,
+            8004,
+        ),
+    );
+}
+
+#[test(should_fail_with = "issuer quarantined by Pythia Abuse Oracle")]
+unconstrained fn test_v03_signed_attestation_pythia_quarantine_rejected() {
+    let (mut env, contract_addr, admin, controller, _stranger) = setup_with_admin();
+    env.call_public(
+        admin,
+        AexAgentIdentity::at(contract_addr).set_authorized_issuer(
+            HUMAN_PASSPORT_ISSUER_ID,
+            TEST_TRUSTED_ISSUER_PUB_X,
+            TEST_TRUSTED_ISSUER_PUB_Y,
+            TRUST_TIER_COMPLIANCE_STEALTH,
+            MAX_PYTHIA_RISK_WEIGHT_BPS,
+            true,
+        ),
+    );
+
+    // Live Pythia Abuse Oracle quarantine immediately revokes issuer weight & active flag.
+    env.call_public(
+        admin,
+        AexAgentIdentity::at(contract_addr).quarantine_issuer(HUMAN_PASSPORT_ISSUER_ID),
+    );
+
+    // Previously valid signed attestation MUST fail closed after Pythia quarantine!
+    env.call_private(
+        controller,
+        AexAgentIdentity::at(contract_addr).register_agent_with_signed_attestation(
+            STAGING_PRIVACY_GUARD_AGENT_ID_HASH,
+            STAGING_PRIVACY_GUARD_SHA256_HI,
+            STAGING_PRIVACY_GUARD_SHA256_LO,
+            0x5555,
+            REG_APP_SCOPE,
+            HUMAN_PASSPORT_ISSUER_ID,
+            TEST_TRUSTED_ISSUER_PUB_X,
+            TEST_TRUSTED_ISSUER_PUB_Y,
+            TEST_TXE_VALID_T2_SIG,
+            TEST_TXE_PASSPORT_NULLIFIER,
+            TRUST_TIER_COMPLIANCE_STEALTH,
+            TEST_TXE_MAX_SLOTS,
+            0,
+            TEST_TXE_EXPIRY_BLOCK,
+            0x9999,
+            8005,
         ),
     );
 }

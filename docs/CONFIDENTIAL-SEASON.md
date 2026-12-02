@@ -17,11 +17,14 @@ A **Pure Stealth Agent** on Aztec v6 + AEX closes all three leakage surfaces whi
 |                         PURE STEALTH AGENT STACK                            |
 +-----------------------------------------------------------------------------+
 |                                                                             |
-|  1. CONFIDENTIAL IDENTITY — Aztec-8004 v0.2 (AexAgentIdentity.nr, Aztec v6) |
+|  1. CONFIDENTIAL IDENTITY — Aztec-8004 v0.3 (AexAgentIdentity.nr, Aztec v6) |
 |     • Public state : metadata_sha256_hi/lo, capability_hash, trust_tier     |
-|                      (T0-T3), attestation_expiry_block, is_active()         |
+|                      (T0-T3), attestation_expiry_block, is_active(),        |
+|                      authorized_issuers (secp256k1 + Pythia risk weight)    |
 |     • Private note : ControllerNote (human AztecAddress, Passport nullifier,|
 |                      trust_tier, private 1:K slot_index & max_slots)        |
+|     • Issuer proof : In-circuit secp256k1 ECDSA verification (SHA-256) +    |
+|                      public tier-ceiling & Pythia Abuse Oracle quarantine   |
 |     • Sybil/Swarm  : 1:K bounded slots, 1:1 unique action nullifiers, and   |
 |                      per-human swarm epoch rate-limiting nullifiers         |
 |     • Kill switch  : revoke_agent_private() -> instant public revocation    |
@@ -53,7 +56,7 @@ Before deploying or integrating, note the explicit security invariants enforced 
 - **Fail-Closed Verification:** Missing credentials, unconfigured verifiers, non-allowlisted HTTPS hosts, revoked `Aztec-8004` identities, replayed nullifiers, stale TEE timestamps, or tampered SHA-256 digests ALWAYS fail closed.
 - **No Unsupervised Spending Keys:** Both starter recipes (`shield-agent` and `cleansdk-agent`) default to read-only monitoring, privacy-hygiene auditing, and proposal/packet generation. Neither holds human spending keys or executes unsupervised transfers; state-changing actions require explicit human TAP-passkey or multisig approval.
 - **Zero Plaintext / Secret Leakage in Receipts:** Confidential inference receipts commit only to `promptSha256`, `responseSha256`, and `attestationSha256`. Any receipt containing raw prompts, completions, API keys, or authorization headers is rejected by the verifier.
-- **Issuer Attestation Scope (v0.2 vs v0.3):** Aztec-8004 v0.2 enforces structured issuer attestation digest binding (`compute_issuer_attestation_digest`), Trust Tiers `T0–T3`, L2 block TTL (`attestation_expiry_block`), `1:K` bounded slots, 1:1 unique-human proofs, and per-human swarm epoch rate-limiting in-circuit. Full in-circuit ECDSA/Schnorr signature verification against an on-chain issuer key registry is a v0.3 upgrade; do not treat the v0.2 digest hook as standalone issuer key verification without an external/v0.3 signature check.
+- **In-Circuit ECDSA Issuer Verification & Pythia Quarantine (v0.3):** Aztec-8004 v0.3 closes the v0.1/v0.2 issuer-signature caveat. `register_agent_with_signed_attestation` computes the canonical 137-byte SHA-256 attestation message hash (`DOMAIN_SIGNED_ATTESTATION`) and verifies a real secp256k1 ECDSA signature in-circuit via `std::ecdsa_secp256k1::verify_signature` (BIP-0062 low-`s`), then enqueues `_publish_signed_registration` against the admin-managed public `authorized_issuers` registry. Self-signed attacker keys, tier escalation (`trust_tier > max_grantable_tier`), and issuers quarantined by the **Pythia Abuse Oracle** (`quarantine_issuer` → `active = false, pythia_risk_weight_bps = 0`) fail closed immediately. Backward-compatible v0.1/v0.2 entrypoints remain intact for legacy flows; production deployments requiring cryptographic issuer provenance should use `register_agent_with_signed_attestation`.
 
 ---
 

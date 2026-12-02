@@ -13,10 +13,11 @@
   },
   "exports": {
     "./hash-bridge": "./verifier/hash-bridge.mjs",
+    "./issuer-attestation": "./verifier/issuer-attestation.mjs",
     "./stealth-verifier": "./verifier/verify-stealth-receipt.mjs"
   },
   "scripts": {
-    "test": "node --test verifier/hash-bridge.test.mjs verifier/verify-stealth-receipt.test.mjs",
+    "test": "node --test verifier/hash-bridge.test.mjs verifier/issuer-attestation.test.mjs verifier/verify-stealth-receipt.test.mjs",
     "verify:staging": "node verifier/verify-aex-identity.mjs --url https://staging.aex.human.tech/api/agent/staging-privacy-guard/identity",
     "verify:staging:registration": "node verifier/verify-aex-identity.mjs --url https://staging.aex.human.tech/api/agent/staging-privacy-guard/registration",
     "verify:stealth:fixture": "node verifier/verify-stealth-receipt.mjs --fixture",
