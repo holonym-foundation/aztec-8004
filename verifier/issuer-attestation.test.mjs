@@ -219,3 +219,77 @@ test('createTestOnlyIssuerKeypair enforces explicit TEST_ONLY_VECTOR prefix guar
   assert.throws(() => createTestOnlyIssuerKeypair('prod-key'), TypeError)
   assert.throws(() => createTestOnlyIssuerKeypair(''), TypeError)
 })
+
+test('committed Aztec v6.1.0 TXE E2E signature vectors verify identically in Node and Noir', () => {
+  const txeController = '0x0582a49d2778586c7a8562a4a610c99cf3d9c3f32c63d9c637a3e85c7a988b3c'
+  const txeBase = {
+    issuerId: HUMAN_PASSPORT_ISSUER_ID,
+    controller: txeController,
+    passportNullifier: '0x5000600070008000',
+    trustTier: 2,
+    maxSlots: 3,
+    attestationExpiryBlock: 100000,
+  }
+  const activeIssuer = {
+    pubKeyX: TEST_TRUSTED_ISSUER.pubKeyX,
+    pubKeyY: TEST_TRUSTED_ISSUER.pubKeyY,
+    active: true,
+    maxGrantableTier: 2,
+    pythiaRiskWeightBps: MAX_PYTHIA_RISK_WEIGHT_BPS,
+  }
+
+  const validT2Sig =
+    '0xb466b71e6ca1173a964d4af63360f4dd085eb7fb030fd8825778549cf3bdb40e5d9c884acab895ba1b2d75bcf88e9f23b8cc2e66874d8057b52ca154e5673fa5'
+  const attackerT2Sig =
+    '0x1fedb6bce5d02a2ad475708b26bb7ae5c1c279d933b1ca3dc1a29b27e6e3da541297f8e03516ec3f8fb7143cb3ef1e4414085c9e915cc6d0ccac9850c726d10f'
+  const escalatedT3Sig =
+    '0x868f8eeed514902a8b67f3b67c9b07386adcb634fc678717ed59d8cf55f5c1d86d083490a09ace2a43bf1ba85282755624d5bc98dad1ffab57e3dafcabd35b89'
+
+  // 1. Valid T2 passes
+  const validRes = verifySignedAttestation({
+    ...txeBase,
+    issuerPubKeyX: TEST_TRUSTED_ISSUER.pubKeyX,
+    issuerPubKeyY: TEST_TRUSTED_ISSUER.pubKeyY,
+    issuerSignature: validT2Sig,
+    issuerRecord: activeIssuer,
+    currentBlock: 10,
+  })
+  assert.equal(validRes.ok, true)
+
+  // 2. Rogue attacker T2 passes ECDSA, fails authorized-issuer pubkey check
+  const attackerRes = verifySignedAttestation({
+    ...txeBase,
+    issuerPubKeyX: TEST_ROGUE_ATTACKER.pubKeyX,
+    issuerPubKeyY: TEST_ROGUE_ATTACKER.pubKeyY,
+    issuerSignature: attackerT2Sig,
+    issuerRecord: activeIssuer,
+  })
+  assert.equal(attackerRes.ok, false)
+  assert.equal(attackerRes.signatureValid, true)
+  assert.ok(attackerRes.errors.includes('unauthorized_issuer_public_key'))
+
+  // 3. Escalated T3 passes ECDSA, fails issuer tier ceiling
+  const escalatedRes = verifySignedAttestation({
+    ...txeBase,
+    trustTier: 3,
+    issuerPubKeyX: TEST_TRUSTED_ISSUER.pubKeyX,
+    issuerPubKeyY: TEST_TRUSTED_ISSUER.pubKeyY,
+    issuerSignature: escalatedT3Sig,
+    issuerRecord: activeIssuer,
+  })
+  assert.equal(escalatedRes.ok, false)
+  assert.equal(escalatedRes.signatureValid, true)
+  assert.ok(escalatedRes.errors.includes('trust_tier_exceeds_issuer_max'))
+
+  // 4. Pythia quarantine blocks previously valid T2 vector
+  const quarantinedRes = verifySignedAttestation({
+    ...txeBase,
+    issuerPubKeyX: TEST_TRUSTED_ISSUER.pubKeyX,
+    issuerPubKeyY: TEST_TRUSTED_ISSUER.pubKeyY,
+    issuerSignature: validT2Sig,
+    issuerRecord: { ...activeIssuer, active: false, pythiaRiskWeightBps: 0 },
+  })
+  assert.equal(quarantinedRes.ok, false)
+  assert.equal(quarantinedRes.signatureValid, true)
+  assert.ok(quarantinedRes.errors.includes('issuer_quarantined_by_pythia'))
+})
