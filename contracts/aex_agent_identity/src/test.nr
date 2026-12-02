@@ -1410,7 +1410,11 @@ unconstrained fn test_v03_non_admin_cannot_quarantine_issuer() {
 #[test]
 unconstrained fn test_v03_signed_attestation_valid_end_to_end() {
     let (mut env, contract_addr, admin, controller, _stranger) = setup_with_admin();
-    assert_eq(controller.to_field(), TEST_TXE_CONTROLLER_FIELD);
+    let controller_field = controller.to_field();
+    assert(
+        controller_field == TEST_TXE_CONTROLLER_FIELD,
+        f"txe_controller={controller_field}",
+    );
 
     env.call_public(
         admin,
