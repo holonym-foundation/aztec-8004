@@ -3,7 +3,8 @@ name = "aex_agent_identity"
 type = "contract"
 authors = ["Holonym Foundation / human.tech"]
 compiler_version = ">=0.18.0"
-description = "Aztec-8004 v0.2 Confidential Know-Your-Agent (KYA) identity registry with 1:K agent slots, swarm rate-limiting, and trust tiers for Aztec v6"
+description = "Aztec-8004 v0.3 Confidential Know-Your-Agent (KYA) identity registry with in-circuit ECDSA secp256k1 issuer verification, Pythia quarantine, 1:K agent slots, swarm rate-limiting, and trust tiers for Aztec v6"
 
 [dependencies]
 aztec = { git = "https://github.com/aztec-labs-eng/aztec-nr", tag = "v6.1.0", directory = "aztec" }
+sha256 = { tag = "v0.3.0", git = "https://github.com/noir-lang/sha256" }

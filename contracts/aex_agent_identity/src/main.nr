@@ -1,10 +1,14 @@
-// Aztec-8004 v0.2 — `AexAgentIdentity` Confidential Know-Your-Agent (KYA) Registry
+// Aztec-8004 v0.3 — `AexAgentIdentity` Confidential Know-Your-Agent (KYA) Registry
 //
 // Hybrid public + private Noir smart contract for Aztec v6 (`aztec-nr` v6.1.0):
-//   - PUBLIC state: `agent_records` and `revoked` enable O(1) verification of canonical
-//     `X-AEX-Metadata-SHA256`, TAP `capability_hash`, `humanity_verified`, v0.2 `trust_tier`
-//     (T0-T3), `attestation_expiry_block`, and instant revocation by any counterparty,
-//     marketplace, or Cyber Port Authority.
+//   - PUBLIC state:
+//       * `admin` and `authorized_issuers` maintain the trusted Human Passport / Clean Hands /
+//         TrustVC secp256k1 issuer registry, per-issuer `max_grantable_tier`, and live Pythia
+//         Abuse Oracle risk weights (`pythia_risk_weight_bps`, `0` = quarantined).
+//       * `agent_records` and `revoked` enable O(1) verification of canonical
+//         `X-AEX-Metadata-SHA256`, TAP `capability_hash`, `humanity_verified`, `trust_tier`
+//         (T0-T3), `attestation_expiry_block`, and instant revocation by any counterparty,
+//         marketplace, or Cyber Port Authority.
 //   - PRIVATE state: `controller_notes` bind the agent to its human controller's
 //     `AztecAddress`, Human Passport uniqueness nullifier, optional auditor viewing-key hash,
 //     `trust_tier`, and bounded `1:K` slot allowance (`slot_index`, `max_slots`) without ever
@@ -13,13 +17,18 @@
 //       * 1:K bounded unlinkable agent slots via `register_agent_with_tier_and_slot`
 //       * 1:1 per-human unique action proofs across all agents via `prove_unique_human_action_private`
 //       * Per-human swarm epoch rate-limiting via `prove_epoch_rate_limit_private`
+//   - v0.3 IN-CIRCUIT ECDSA ISSUER VERIFICATION & PYTHIA QUARANTINE:
+//       * `register_agent_with_signed_attestation` computes the canonical 137-byte SHA-256
+//         attestation message hash and verifies a real secp256k1 ECDSA signature in-circuit via
+//         `std::ecdsa_secp256k1::verify_signature`.
+//       * Enqueued `_publish_signed_registration` fails closed unless `(issuer_id, pub_key_x,
+//         pub_key_y)` matches `authorized_issuers`, `active == true`, `pythia_risk_weight_bps > 0`,
+//         and `trust_tier <= max_grantable_tier`.
 //
 // Security boundary:
-//   This contract governs identity anchoring, controller authorization, revocation, Sybil/rate
-//   nullifiers, and scoped selective disclosure only. It does NOT grant unsupervised execution
-//   or mainnet transaction-signing authority on AEX. Issuer attestation binding in v0.2 enforces
-//   the structured Poseidon2 digest hook (`compute_issuer_attestation_digest`); full in-circuit
-//   ECDSA/Schnorr issuer signature verification is planned for v0.3.
+//   This contract governs identity anchoring, authorized-issuer verification, controller
+//   authorization, revocation, Sybil/rate nullifiers, and scoped selective disclosure only.
+//   It does NOT grant unsupervised execution or mainnet transaction-signing authority on AEX.
 
 mod controller_note;
 mod test;
@@ -31,6 +40,8 @@ use aztec::macros::aztec;
 pub contract AexAgentIdentity {
     use crate::controller_note::ControllerNote;
     use crate::types::{
+        IssuerKeyRecord,
+        MAX_PYTHIA_RISK_WEIGHT_BPS,
         MAX_TRUST_TIER,
         PublicAgentRecord,
         TRUST_TIER_SANDBOX,
@@ -40,23 +51,32 @@ pub contract AexAgentIdentity {
         compute_auditor_disclosure_commitment,
         compute_epoch_rate_limit_nullifier,
         compute_issuer_attestation_digest,
+        compute_issuer_pubkey_hash,
         compute_passport_binding,
         compute_registration_nullifier,
         compute_revocation_nullifier,
+        compute_signed_attestation_message_hash,
         compute_unique_scope_nullifier,
+        is_nonzero_32_bytes,
     };
     use aztec::{
         macros::{
-            functions::{external, only_self, view},
+            functions::{external, initializer, only_self, view},
             storage::storage,
         },
         messages::delivery::MessageDelivery,
-        protocol::traits::ToField,
+        protocol::{address::AztecAddress, traits::ToField},
         state_vars::{Map, Owned, PrivateMutable, PublicMutable},
     };
 
     #[storage]
     struct Storage<Context> {
+        // PUBLIC: Registry admin authorized to register trusted issuers and trigger Pythia quarantine.
+        admin: PublicMutable<AztecAddress, Context>,
+
+        // PUBLIC: Authorized secp256k1 issuer registry & Pythia Abuse Oracle risk weights.
+        authorized_issuers: Map<Field, PublicMutable<IssuerKeyRecord, Context>, Context>,
+
         // PUBLIC: Verifiable by any counterparty, TAP broker, or Cyber Port Authority.
         // Key: `agent_id_hash` = 248-bit Field prefix of sha256("aztec-8004:agent-id:v1:" || agent_id).
         agent_records: Map<Field, PublicMutable<PublicAgentRecord, Context>, Context>,
@@ -65,6 +85,77 @@ pub contract AexAgentIdentity {
         // PRIVATE: Controller binding encrypted to the human controller's viewing key.
         // Never exposes `controller`, `passport_nullifier`, or `slot_index` to public L2 state.
         controller_notes: Map<Field, Owned<PrivateMutable<ControllerNote, Context>, Context>, Context>,
+    }
+
+    /// v0.3 public initializer setting the authorized-issuer registry administrator.
+    #[external("public")]
+    #[initializer]
+    fn constructor(admin: AztecAddress) {
+        assert(!admin.is_zero(), "admin must be non-zero");
+        self.storage.admin.write(admin);
+    }
+
+    // -------------------------------------------------------------------------
+    // v0.3 Admin-owned Authorized Issuer & Pythia Abuse Oracle Registry
+    // -------------------------------------------------------------------------
+
+    /// Registers or updates a trusted Human Passport / Clean Hands / TrustVC secp256k1 issuer
+    /// with its tier ceiling (`max_grantable_tier`) and Pythia risk weight (`0..=10000` bps).
+    #[external("public")]
+    fn set_authorized_issuer(
+        issuer_id: Field,
+        pub_key_x: [u8; 32],
+        pub_key_y: [u8; 32],
+        max_grantable_tier: u8,
+        pythia_risk_weight_bps: u16,
+        active: bool,
+    ) {
+        assert(
+            self.msg_sender() == self.storage.admin.read(),
+            "only admin can manage authorized issuers",
+        );
+        assert(issuer_id != 0, "issuer_id must be non-zero");
+        assert(
+            is_nonzero_32_bytes(pub_key_x) & is_nonzero_32_bytes(pub_key_y),
+            "issuer public key must be non-zero",
+        );
+        assert(max_grantable_tier <= MAX_TRUST_TIER, "max_grantable_tier must be in 0..=3");
+        assert(
+            pythia_risk_weight_bps <= MAX_PYTHIA_RISK_WEIGHT_BPS,
+            "pythia_risk_weight_bps must be <= 10000",
+        );
+
+        let record = IssuerKeyRecord {
+            pub_key_x,
+            pub_key_y,
+            active,
+            max_grantable_tier,
+            pythia_risk_weight_bps,
+        };
+        self.storage.authorized_issuers.at(issuer_id).write(record);
+    }
+
+    /// Pythia Abuse Oracle quarantine kill switch: sets `active = false` and
+    /// `pythia_risk_weight_bps = 0` so all new registrations signed by `issuer_id` fail closed.
+    #[external("public")]
+    fn quarantine_issuer(issuer_id: Field) {
+        assert(
+            self.msg_sender() == self.storage.admin.read(),
+            "only admin can quarantine issuer",
+        );
+        assert(issuer_id != 0, "issuer_id must be non-zero");
+
+        let existing = self.storage.authorized_issuers.at(issuer_id).read();
+        assert(existing.has_nonzero_pubkey(), "issuer not registered");
+
+        let quarantined = IssuerKeyRecord {
+            pub_key_x: existing.pub_key_x,
+            pub_key_y: existing.pub_key_y,
+            active: false,
+            max_grantable_tier: existing.max_grantable_tier,
+            pythia_risk_weight_bps: 0,
+        };
+        self.storage.authorized_issuers.at(issuer_id).write(quarantined);
     }
 
     /// v0.1 backward-compatible entrypoint: privately registers a new `Aztec-8004` agent identity
@@ -242,6 +333,117 @@ pub contract AexAgentIdentity {
             humanity_verified,
             trust_tier,
             attestation_expiry_block,
+        );
+    }
+
+    /// v0.3 entrypoint: privately registers a verified (`T1-T3`) agent using a real in-circuit
+    /// secp256k1 ECDSA issuer signature (`std::ecdsa_secp256k1::verify_signature`), verified
+    /// against the public `authorized_issuers` registry and Pythia Abuse Oracle quarantine gate.
+    ///
+    /// - Computes the canonical 137-byte SHA-256 attestation message hash over
+    ///   `(DOMAIN_SIGNED_ATTESTATION, issuer_id, controller, passport_nullifier, trust_tier,
+    ///     max_slots, attestation_expiry_block)`.
+    /// - Verifies `std::ecdsa_secp256k1::verify_signature(issuer_pub_key_x, issuer_pub_key_y,
+    ///   issuer_signature, attestation_msg_hash)` inside the Noir private circuit and fails closed
+    ///   unless `valid == true`.
+    /// - Emits the exact same `registration_nullifier` and bounded `1:K` `slot_nullifier`, creates
+    ///   the encrypted `ControllerNote`, and enqueues `_publish_signed_registration` which verifies
+    ///   on public state that `(issuer_id, pub_key_x, pub_key_y)` matches `authorized_issuers`,
+    ///   `active == true`, `pythia_risk_weight_bps > 0`, and `trust_tier <= max_grantable_tier`.
+    #[external("private")]
+    fn register_agent_with_signed_attestation(
+        agent_id_hash: Field,
+        metadata_sha256_hi: Field,
+        metadata_sha256_lo: Field,
+        capability_hash: Field,
+        app_scope: Field,
+        issuer_id: Field,
+        issuer_pub_key_x: [u8; 32],
+        issuer_pub_key_y: [u8; 32],
+        issuer_signature: [u8; 64],
+        passport_nullifier: Field,
+        trust_tier: u8,
+        max_slots: u32,
+        slot_index: u32,
+        attestation_expiry_block: u32,
+        auditor_ovpk_hash: Field,
+        note_randomness: Field,
+    ) {
+        assert(agent_id_hash != 0, "agent_id_hash must be non-zero");
+        assert(app_scope != 0, "app_scope must be non-zero");
+        assert(issuer_id != 0, "issuer_id must be non-zero");
+        assert(passport_nullifier != 0, "signed attestation requires passport_nullifier");
+        assert(note_randomness != 0, "note_randomness must be non-zero");
+        assert_u128_digest_halves(metadata_sha256_hi, metadata_sha256_lo);
+        assert(
+            trust_tier >= TRUST_TIER_UNIQUE_HUMAN,
+            "signed attestation requires trust_tier >= 1",
+        );
+        assert(trust_tier <= MAX_TRUST_TIER, "trust_tier must be in 0..=3");
+        assert(max_slots >= 1, "max_slots must be at least 1");
+        assert(slot_index < max_slots, "slot_index exceeds max_slots");
+        assert(
+            is_nonzero_32_bytes(issuer_pub_key_x) & is_nonzero_32_bytes(issuer_pub_key_y),
+            "issuer public key must be non-zero",
+        );
+
+        let controller = self.msg_sender();
+
+        // 1. Compute canonical 32-byte SHA-256 attestation message hash & verify secp256k1 ECDSA in-circuit.
+        let attestation_msg_hash = compute_signed_attestation_message_hash(
+            issuer_id,
+            controller,
+            passport_nullifier,
+            trust_tier,
+            max_slots,
+            attestation_expiry_block,
+        );
+        let valid = std::ecdsa_secp256k1::verify_signature(
+            issuer_pub_key_x,
+            issuer_pub_key_y,
+            issuer_signature,
+            attestation_msg_hash,
+        );
+        assert(valid, "invalid secp256k1 issuer signature");
+
+        // 2. Prevent duplicate claiming of the same `agent_id_hash` across all accounts.
+        let reg_nullifier = compute_registration_nullifier(agent_id_hash);
+        self.context.push_nullifier_unsafe(reg_nullifier);
+
+        // 3. Enforce bounded 1:K unlinkable agent slots per human.
+        let slot_nullifier =
+            compute_agent_slot_nullifier(app_scope, passport_nullifier, slot_index);
+        self.context.push_nullifier_unsafe(slot_nullifier);
+
+        // 4. Initialize private ControllerNote encrypted to the human controller.
+        let note = ControllerNote::new_v2(
+            agent_id_hash,
+            controller,
+            passport_nullifier,
+            auditor_ovpk_hash,
+            trust_tier,
+            slot_index,
+            max_slots,
+            note_randomness,
+        );
+        self.storage
+            .controller_notes
+            .at(agent_id_hash)
+            .at(controller)
+            .initialize(note)
+            .deliver(MessageDelivery::onchain_constrained());
+
+        // 5. Enqueue public authorized-issuer + Pythia quarantine check and record publication.
+        let issuer_pub_key_hash = compute_issuer_pubkey_hash(issuer_pub_key_x, issuer_pub_key_y);
+        self.enqueue_self._publish_signed_registration(
+            agent_id_hash,
+            metadata_sha256_hi,
+            metadata_sha256_lo,
+            capability_hash,
+            trust_tier,
+            attestation_expiry_block,
+            issuer_id,
+            issuer_pub_key_hash,
         );
     }
 
@@ -453,6 +655,56 @@ pub contract AexAgentIdentity {
 
     #[external("public")]
     #[only_self]
+    fn _publish_signed_registration(
+        agent_id_hash: Field,
+        metadata_sha256_hi: Field,
+        metadata_sha256_lo: Field,
+        capability_hash: Field,
+        trust_tier: u8,
+        attestation_expiry_block: u32,
+        issuer_id: Field,
+        issuer_pub_key_hash: Field,
+    ) {
+        let issuer = self.storage.authorized_issuers.at(issuer_id).read();
+        assert(issuer.has_nonzero_pubkey(), "issuer not registered");
+        assert(issuer.pythia_risk_weight_bps > 0, "issuer quarantined by Pythia Abuse Oracle");
+        assert(issuer.active, "issuer is not active");
+        assert(
+            trust_tier <= issuer.max_grantable_tier,
+            "trust_tier exceeds issuer max_grantable_tier",
+        );
+
+        let expected_pub_key_hash =
+            compute_issuer_pubkey_hash(issuer.pub_key_x, issuer.pub_key_y);
+        assert(issuer_pub_key_hash == expected_pub_key_hash, "unauthorized issuer public key");
+
+        let existing = self.storage.agent_records.at(agent_id_hash).read();
+        assert(!existing.is_registered(), "agent already registered");
+
+        let current_block = self.context.block_number();
+        if attestation_expiry_block != 0 {
+            assert(
+                attestation_expiry_block > current_block,
+                "attestation_expiry_block already expired",
+            );
+        }
+
+        let record = PublicAgentRecord {
+            metadata_sha256_hi,
+            metadata_sha256_lo,
+            capability_hash,
+            humanity_verified: true,
+            trust_tier,
+            attestation_expiry_block,
+            registered_block: current_block,
+            updated_block: current_block,
+        };
+        self.storage.agent_records.at(agent_id_hash).write(record);
+        self.storage.revoked.at(agent_id_hash).write(false);
+    }
+
+    #[external("public")]
+    #[only_self]
     fn _publish_metadata_update(
         agent_id_hash: Field,
         new_metadata_sha256_hi: Field,
@@ -500,6 +752,29 @@ pub contract AexAgentIdentity {
     // -------------------------------------------------------------------------
     // Public view helpers (O(1) verification for counterparties & regulators)
     // -------------------------------------------------------------------------
+
+    /// Returns the authorized-issuer registry administrator address.
+    #[external("public")]
+    #[view]
+    fn get_admin() -> AztecAddress {
+        self.storage.admin.read()
+    }
+
+    /// Returns the public `IssuerKeyRecord` for `issuer_id` (empty if unregistered).
+    #[external("public")]
+    #[view]
+    fn get_issuer(issuer_id: Field) -> IssuerKeyRecord {
+        self.storage.authorized_issuers.at(issuer_id).read()
+    }
+
+    /// Returns true iff `issuer_id` is registered, active, and NOT quarantined by Pythia
+    /// (`pythia_risk_weight_bps > 0`).
+    #[external("public")]
+    #[view]
+    fn is_issuer_active(issuer_id: Field) -> bool {
+        let issuer = self.storage.authorized_issuers.at(issuer_id).read();
+        issuer.has_nonzero_pubkey() & issuer.is_active_and_unquarantined()
+    }
 
     /// Returns the public `PublicAgentRecord` for `agent_id_hash` (empty if unregistered).
     #[external("public")]

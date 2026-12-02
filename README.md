@@ -6,6 +6,7 @@
 Aztec-8004 brings **Confidential Know-Your-Agent (KYA)** to AI agents by extending ERC-8004's public metadata accountability with Aztec's hybrid public + private Noir execution model:
 
 - **Public Accountability (O(1) verifiable):** Any counterparty, marketplace, TAP broker, or B2G Cyber Port Authority can verify `is_active(agent_id_hash)`, `get_trust_tier(agent_id_hash)` (`T0` Sandbox – `T3` Institutional/Sovereign), `attestation_expiry_block`, canonical `X-AEX-Metadata-SHA256`, TAP `capability_hash`, and `humanity_verified` publicly.
+- **In-Circuit ECDSA secp256k1 Issuer Verification & Pythia Quarantine (v0.3):** `register_agent_with_signed_attestation` verifies real secp256k1 ECDSA issuer signatures inside the Noir private circuit (`std::ecdsa_secp256k1::verify_signature`) over a canonical 137-byte SHA-256 attestation message hash, then checks the admin-owned public `authorized_issuers` registry (`pub_key_x/y`, `active`, `max_grantable_tier`, and `pythia_risk_weight_bps`). Self-signed attacker keys, tier escalation (`trust_tier > max_grantable_tier`), and issuers quarantined by the **Pythia Abuse Oracle** (`quarantine_issuer` → `pythia_risk_weight_bps = 0`) fail closed immediately.
 - **Private Controller Binding & `1:K` Bounded Agent Slots (v0.2):** The human owner's `AztecAddress`, Human Passport uniqueness nullifier, optional auditor viewing-key hash, `trust_tier`, and private slot bounds (`slot_index < max_slots`) live exclusively inside an encrypted `ControllerNote` (`PrivateMutable`)—never leaked to public L2 state. Deterministic slot nullifiers allow up to `K` unlinkable agents per human and cryptographically block slot `K + 1` or slot reuse.
 - **1:1 Cross-Agent Uniqueness & Swarm Epoch Rate-Limiting (v0.2):** Even when a human operates `K` unlinkable agents across distinct Aztec accounts, `prove_unique_human_action_private` enforces at most 1 claim per human per `app_scope`, and `prove_epoch_rate_limit_private` enforces a hard ceiling of `max_per_epoch` actions across the human's entire agent swarm per `epoch_id`.
 - **Instant Private Kill Switch:** The human controller can permanently revoke an agent (`revoke_agent_private`) while proving controller ownership in zero knowledge.
@@ -18,15 +19,17 @@ Aztec-8004 brings **Confidential Know-Your-Agent (KYA)** to AI agents by extendi
 ```text
 aztec-8004/
 ├── contracts/
-│   └── aex_agent_identity/          # Aztec v6 Noir contract (Aztec-8004 v0.2)
+│   └── aex_agent_identity/          # Aztec v6 Noir contract (Aztec-8004 v0.3)
 │       ├── Nargo.toml
 │       └── src/
-│           ├── main.nr              # AexAgentIdentity contract (v0.1 + v0.2 private & public entrypoints)
-│           ├── types.nr             # PublicAgentRecord, trust tiers T0-T3, nullifiers & SHA-256 Field helpers
+│           ├── main.nr              # AexAgentIdentity contract (v0.1 + v0.2 + v0.3 ECDSA & Pythia registry)
+│           ├── types.nr             # PublicAgentRecord, IssuerKeyRecord, trust tiers T0-T3 & SHA-256/Field helpers
 │           ├── controller_note.nr   # Private ControllerNote (#[note]) with tier & 1:K slot bounds
-│           └── test.nr              # Unit parity vectors + Aztec TestEnvironment v0.1/v0.2 TXE tests
+│           └── test.nr              # Unit parity vectors + Aztec TestEnvironment v0.1/v0.2/v0.3 TXE tests
 ├── verifier/                        # Zero-dependency Node 22/24+ ESM parity CLI & library
 │   ├── hash-bridge.mjs              # Canonical SHA-256 + (hi, lo) 128-bit Field bridge
+│   ├── issuer-attestation.mjs       # v0.3 secp256k1 ECDSA attestation preimage/sign/verify & Pythia gate parity
+│   ├── issuer-attestation.test.mjs  # v0.3 ECDSA low-S, Noir parity, tamper, escalation & quarantine tests
 │   ├── verify-aex-identity.mjs      # CLI for live AEX URLs and local registration JSON files
 │   ├── hash-bridge.test.mjs         # Node test suite (unit + mocked HTTP + CLI checks)
 │   ├── verify-stealth-receipt.mjs   # Stealth execution bundle (Aztec-8004 + Shield cUSDC + Pi TEE) verifier
@@ -140,14 +143,18 @@ aztec test
 > **Note:** On machines with a standalone Aztec-compatible `nargo` installed, `nargo check` and `nargo test` can also be invoked inside `contracts/aex_agent_identity/`. Always use `aztec compile` when producing deployable Aztec contract artifacts.
 
 ### Contract Entrypoints (`AexAgentIdentity.nr`)
+- `constructor(admin)` (`#[external("public")] #[initializer]`) — **v0.3** public initializer setting the authorized-issuer registry administrator.
+- `set_authorized_issuer(issuer_id, pub_key_x, pub_key_y, max_grantable_tier, pythia_risk_weight_bps, active)` (`#[external("public")]`) — **v0.3** admin entrypoint registering/updating a trusted Human Passport / Clean Hands / TrustVC secp256k1 issuer key, tier ceiling (`0..=3`), and Pythia Abuse Oracle risk weight (`0..=10000` bps).
+- `quarantine_issuer(issuer_id)` (`#[external("public")]`) — **v0.3** live Pythia Abuse Oracle quarantine kill switch (`active = false, pythia_risk_weight_bps = 0`), causing new registrations signed by that issuer to fail closed immediately.
+- `register_agent_with_signed_attestation(...)` (`#[external("private")]`) — **v0.3** production entrypoint: computes the canonical 137-byte SHA-256 attestation message hash (`DOMAIN_SIGNED_ATTESTATION`), verifies a real secp256k1 ECDSA signature in-circuit via `std::ecdsa_secp256k1::verify_signature`, emits `registration_nullifier` + bounded `1:K` `slot_nullifier`, creates encrypted `ControllerNote`, and enqueues `_publish_signed_registration` to enforce authorized issuer pubkey match, active status, `pythia_risk_weight_bps > 0`, and `trust_tier <= max_grantable_tier`.
 - `register_agent_private(...)` (`#[external("private")]`) — Backward-compatible v0.1 entrypoint: emits one-time registration nullifier `poseidon2([DOMAIN_REGISTER, agent_id_hash])`, binds optional Human Passport nullifier proof, initializes encrypted `ControllerNote`, and enqueues `_publish_registration`.
-- `register_agent_with_tier_and_slot(...)` (`#[external("private")]`) — **v0.2** entrypoint: enforces Trust Tier `0..=3` (`0 = Sandbox`, `1 = Unique Human`, `2 = Compliance/Stealth`, `3 = Institutional/Sovereign`), `max_slots >= 1`, `slot_index < max_slots`, optional `attestation_expiry_block`, and structured `compute_issuer_attestation_digest(...)` binding for `T1–T3`. Emits both registration and `1:K` slot nullifiers without leaking `controller`, `passport_nullifier`, or `slot_index` publicly.
+- `register_agent_with_tier_and_slot(...)` (`#[external("private")]`) — Backward-compatible v0.2 entrypoint: enforces Trust Tier `0..=3`, `max_slots >= 1`, `slot_index < max_slots`, optional `attestation_expiry_block`, and structured `compute_issuer_attestation_digest(...)` binding for `T1–T3`.
 - `prove_unique_human_action_private(agent_id_hash, app_scope)` (`#[external("private")]`) — **v0.2** 1:1 Sybil-proof action claim across all unlinkable agents controlled by the same verified human (`trust_tier >= 1`).
 - `prove_epoch_rate_limit_private(agent_id_hash, app_scope, epoch_id, counter, max_per_epoch)` (`#[external("private")]`) — **v0.2** swarm rate-limiting nullifier enforcing `0 <= counter < max_per_epoch` across all agents owned by one human within `epoch_id`, resetting cleanly on `epoch_id + 1`.
 - `update_metadata_private(...)` (`#[external("private")]`) — Proves controller ownership privately via `ControllerNote.replace`, rotates blinding randomness, and enqueues `_publish_metadata_update` (guarded by `!revoked`, preserving `trust_tier` and `attestation_expiry_block`).
 - `revoke_agent_private(...)` (`#[external("private")]`) — Irreversible public kill switch triggered privately by the human controller.
 - `prove_controller_for_auditor(agent_id_hash, auditor_nonce)` (`#[external("private")]`) — Produces a nonce-scoped, non-transferable disclosure commitment without mutating public chain state.
-- `get_agent_record(agent_id_hash)` / `get_trust_tier(agent_id_hash)` / `is_revoked(agent_id_hash)` / `is_expired(agent_id_hash)` / `is_active(agent_id_hash)` (`#[external("public")] #[view]`) — O(1) public accountability checks.
+- `get_admin()` / `get_issuer(issuer_id)` / `is_issuer_active(issuer_id)` / `get_agent_record(agent_id_hash)` / `get_trust_tier(agent_id_hash)` / `is_revoked(agent_id_hash)` / `is_expired(agent_id_hash)` / `is_active(agent_id_hash)` (`#[external("public")] #[view]`) — O(1) public accountability and issuer-registry checks.
 
 ---
 
@@ -162,10 +169,9 @@ Both recipes follow AEX's honest action-execution boundary: read-only monitoring
 
 ## Scope, Security Boundary & Roadmap
 
-- **Action Boundary Honesty:** `AexAgentIdentity.nr` governs confidential identity, revocation, Sybil/swarm rate nullifiers, and scoped audit disclosure only. It does **not** grant unsupervised mainnet execution or bypass AEX's inert action-execution boundary.
-- **Issuer Attestation Caveat (v0.2 → v0.3):** `register_agent_with_tier_and_slot` enforces the structured Poseidon2 issuer attestation commitment (`compute_issuer_attestation_digest`) and L2 block expiry in-circuit. Full in-circuit ECDSA/Schnorr issuer signature verification over that digest is planned for **v0.3**.
-- **v0.2 (This Branch):** `AexAgentIdentity.nr` with `1:K` bounded agent slots, 1:1 cross-agent uniqueness, swarm epoch rate-limiting, Trust Tiers `T0–T3`, attestation TTL, zero-dependency AEX ↔ Aztec-8004 verifier CLI & hash bridge, stealth receipt verifier, and `shield-agent` / `cleansdk-agent` starter recipes.
-- **Planned Follow-Ons (v0.3+):** In-circuit ECDSA/Schnorr issuer signature verification, `AexAttestation.nr` (nullifier-gated Human Passport / Covenant Signatory safety jury), and `AexMandateEscrow.nr` (private Shield `cUSDC` spend caps & inference settlement).
+- **Action Boundary Honesty:** `AexAgentIdentity.nr` governs confidential identity, authorized-issuer verification, revocation, Sybil/swarm rate nullifiers, and scoped audit disclosure only. It does **not** grant unsupervised mainnet execution or bypass AEX's inert action-execution boundary.
+- **v0.3 (This Branch — Closes v0.1/v0.2 Issuer Signature Caveat):** Adds real in-circuit secp256k1 ECDSA issuer signature verification (`std::ecdsa_secp256k1::verify_signature`) via `register_agent_with_signed_attestation`, an admin-owned public `authorized_issuers` registry with compact 3-Field `IssuerKeyRecord` packing, per-issuer `max_grantable_tier` ceilings, and a live **Pythia Abuse Oracle** quarantine gate (`quarantine_issuer` → `pythia_risk_weight_bps = 0`), plus full Node (`verifier/issuer-attestation.mjs`) and Aztec v6.1.0 TXE test parity. Backward-compatible v0.1/v0.2 entrypoints remain available for existing integrations; production deployments requiring cryptographic issuer provenance should gate on `register_agent_with_signed_attestation`.
+- **Planned Follow-Ons (v0.4+):** `AexAttestation.nr` (nullifier-gated Human Passport / Covenant Signatory safety jury) and `AexMandateEscrow.nr` (private Shield `cUSDC` spend caps & inference settlement).
 
 ---
 
